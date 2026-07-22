@@ -1,0 +1,1287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 10: Five Protection Layers - Technical Deep Dive</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+  <style>
+    .layer-deep {
+      margin: 2rem 0;
+      border: 2px solid;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .layer-deep.network { border-color: #1a5fb4; }
+    .layer-deep.filesystem { border-color: #76b900; }
+    .layer-deep.process { border-color: #f57c00; }
+    .layer-deep.gateway { border-color: #7b1fa2; }
+    .layer-deep.inference { border-color: #c2185b; }
+
+    .layer-header {
+      padding: 1rem 1.5rem;
+      color: white;
+      font-size: 1.3rem;
+      font-weight: bold;
+    }
+    .layer-deep.network .layer-header { background: #1a5fb4; }
+    .layer-deep.filesystem .layer-header { background: #76b900; }
+    .layer-deep.process .layer-header { background: #f57c00; }
+    .layer-deep.gateway .layer-header { background: #7b1fa2; }
+    .layer-deep.inference .layer-header { background: #c2185b; }
+
+    .layer-content {
+      padding: 1.5rem;
+    }
+    .code-block {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 1rem;
+      border-radius: 4px;
+      overflow-x: auto;
+      font-family: 'Consolas', monospace;
+      font-size: 0.85rem;
+      margin: 1rem 0;
+    }
+    .code-block .comment { color: #6a9955; }
+    .code-block .keyword { color: #569cd6; }
+    .code-block .string { color: #ce9178; }
+    .upstream-downstream {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 1rem;
+      align-items: center;
+      margin: 1rem 0;
+      padding: 1rem;
+      background: #f5f5f5;
+      border-radius: 8px;
+    }
+    .upstream-downstream .arrow {
+      font-size: 2rem;
+      color: #666;
+    }
+    .tech-detail {
+      background: #fff3e0;
+      border-left: 4px solid #f57c00;
+      padding: 1rem;
+      margin: 1rem 0;
+    }
+    .tech-detail h5 {
+      margin: 0 0 0.5rem 0;
+      color: #e65100;
+    }
+  </style>
+</head>
+<body>
+  <article>
+    <h1>Lesson 10: Five Protection Layers - Technical Deep Dive</h1>
+    <p class="citation">Understanding the kernel-level implementation, upstream/downstream connections, and customization of each security layer</p>
+
+    <div class="insight">
+      <strong>Key Principle:</strong> All five layers use <strong>deny-by-default</strong>. Nothing passes unless explicitly allowed. Layers are applied in a specific order and work together - bypassing one doesn't bypass the others.
+    </div>
+
+    <!-- Overview Diagram -->
+    <div class="diagram-container">
+      <h4>Five Layers: Upstream to Downstream Flow</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph AGENT["Agent Process (Inside Sandbox)"]
+        A["Agent makes request<br/>(network, file, syscall)"]
+    end
+
+    subgraph LAYER5["Layer 5: INFERENCE"]
+        INF["inference.local interception<br/>Credential injection"]
+    end
+
+    subgraph LAYER4["Layer 4: GATEWAY AUTH"]
+        GW["Device authentication<br/>Session validation"]
+    end
+
+    subgraph LAYER3["Layer 3: PROCESS"]
+        PROC["Capability checks<br/>Seccomp filters"]
+    end
+
+    subgraph LAYER2["Layer 2: FILESYSTEM"]
+        FS["Landlock LSM<br/>Path validation"]
+    end
+
+    subgraph LAYER1["Layer 1: NETWORK"]
+        NET["Policy Proxy<br/>Binary + destination check"]
+    end
+
+    subgraph EXTERNAL["External Resources"]
+        EXT["Model Provider<br/>Network Endpoint<br/>Filesystem"]
+    end
+
+    A --> LAYER5
+    A --> LAYER3
+    A --> LAYER2
+    A --> LAYER1
+
+    LAYER5 --> LAYER4
+    LAYER4 --> LAYER1
+    LAYER1 --> EXT
+
+    LAYER3 -->|"Syscall allowed"| LAYER2
+    LAYER2 -->|"Path allowed"| EXT
+
+    style LAYER1 fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+    style LAYER2 fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style LAYER3 fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+    style LAYER4 fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+    style LAYER5 fill:#fce4ec,stroke:#c2185b,stroke-width:2px
+      </div>
+      <p class="citation">Layers don't run sequentially for every request - different request types hit different layers. Network requests go through Layer 1; file operations through Layer 2+3; inference through Layer 5→4→1.</p>
+    </div>
+
+    <!-- ============================================ -->
+    <!-- LAYER 1: NETWORK -->
+    <!-- ============================================ -->
+    <div class="layer-deep network">
+      <div class="layer-header">Layer 1: NETWORK - Policy Proxy & Traffic Interception</div>
+      <div class="layer-content">
+
+        <h4>What It Does (High Level)</h4>
+        <p>Intercepts ALL outbound network traffic from the sandbox and decides: ALLOW, ROUTE (for inference), or DENY.</p>
+
+        <h4>Technical Implementation</h4>
+
+        <div class="tech-detail">
+          <h5>Core Technology: CONNECT Proxy</h5>
+          <p>All sandbox egress flows through OpenShell's <strong>CONNECT proxy</strong>. This isn't iptables NAT - it's a userspace proxy that the agent must use (enforced by network namespace).</p>
+        </div>
+
+        <div class="diagram-container">
+          <h4>Network Layer Architecture</h4>
+          <div class="mermaid">
+flowchart LR
+    subgraph SANDBOX["Sandbox Network Namespace"]
+        AGENT["Agent Process"]
+        PROXY_CLIENT["Proxy Client<br/>(forced by namespace)"]
+    end
+
+    subgraph HOST["Host (Outside Sandbox)"]
+        subgraph POLICY_PROXY["Policy Proxy"]
+            INTERCEPT["Traffic Interceptor"]
+            BINARY_ID["Binary Identifier<br/>/proc/pid/exe + SHA256"]
+            RULE_EVAL["Rule Evaluator<br/>(OPA)"]
+            TLS_TERM["TLS Terminator<br/>(for L7 inspection)"]
+        end
+    end
+
+    subgraph EXTERNAL["External"]
+        DEST["Destination<br/>(github.com, pypi.org, etc.)"]
+    end
+
+    AGENT -->|"connect()"| PROXY_CLIENT
+    PROXY_CLIENT -->|"CONNECT request"| INTERCEPT
+    INTERCEPT --> BINARY_ID
+    BINARY_ID --> RULE_EVAL
+    RULE_EVAL -->|"ALLOW"| DEST
+    RULE_EVAL -->|"DENY"| AGENT
+    RULE_EVAL -->|"L7 needed"| TLS_TERM
+    TLS_TERM --> DEST
+
+    style POLICY_PROXY fill:#e3f2fd,stroke:#1a5fb4
+          </div>
+        </div>
+
+        <h4>How Binary Identification Works</h4>
+        <p>The Policy Engine needs to know WHICH binary is making the request (so "git" can access github.com but "curl" can't).</p>
+
+        <pre class="code-block"><span class="comment"># Binary identification process:</span>
+
+<span class="comment"># 1. Get the binary path from kernel (trusted)</span>
+binary_path = readlink(<span class="string">"/proc/&lt;pid&gt;/exe"</span>)
+<span class="comment"># Returns: /usr/bin/git</span>
+
+<span class="comment"># 2. Walk process tree for ancestor binaries</span>
+ancestors = walk_proc_tree(pid)
+<span class="comment"># Returns: [/usr/bin/git, /bin/bash, /usr/bin/dcode]</span>
+
+<span class="comment"># 3. Compute SHA256 hash on first use (cached)</span>
+binary_hash = sha256(read_file(binary_path))
+<span class="comment"># Returns: a1b2c3d4e5f6...</span>
+
+<span class="comment"># 4. Match against policy rules</span>
+rule_match = evaluate_policy(binary_path, binary_hash, destination)</pre>
+
+        <h4>Two Inspection Modes</h4>
+
+        <table>
+          <tr>
+            <th>Mode</th>
+            <th>What It Checks</th>
+            <th>Performance</th>
+            <th>Use Case</th>
+          </tr>
+          <tr>
+            <td><strong>L4-only</strong></td>
+            <td>Host, port, binary</td>
+            <td>Fast (no TLS termination)</td>
+            <td>Simple allow/deny by destination</td>
+          </tr>
+          <tr>
+            <td><strong>L7 inspection</strong></td>
+            <td>HTTP method, path, headers, body</td>
+            <td>Slower (TLS termination required)</td>
+            <td>Fine-grained API access control</td>
+          </tr>
+        </table>
+
+        <div class="tech-detail">
+          <h5>TLS Termination for L7</h5>
+          <p>For L7 inspection, the proxy terminates TLS using the sandbox's <strong>ephemeral CA</strong>. The agent sees a valid certificate (signed by the sandbox CA which is in its trust store), but the proxy can inspect the plaintext HTTP.</p>
+        </div>
+
+        <h4>Network Policy Configuration</h4>
+
+        <pre class="code-block"><span class="comment"># network_policy.yaml</span>
+
+<span class="keyword">version:</span> <span class="string">"1"</span>
+<span class="keyword">default_action:</span> <span class="string">deny</span>  <span class="comment"># Deny-by-default</span>
+
+<span class="keyword">rules:</span>
+  <span class="comment"># Rule 1: Git can access GitHub (L4-only)</span>
+  - <span class="keyword">name:</span> <span class="string">"git-github"</span>
+    <span class="keyword">binaries:</span>
+      - <span class="string">/usr/bin/git</span>
+    <span class="keyword">destinations:</span>
+      - <span class="keyword">host:</span> <span class="string">"github.com"</span>
+      - <span class="keyword">host:</span> <span class="string">"*.github.com"</span>
+    <span class="keyword">action:</span> <span class="string">allow</span>
+
+  <span class="comment"># Rule 2: npm can access registry (L4-only)</span>
+  - <span class="keyword">name:</span> <span class="string">"npm-registry"</span>
+    <span class="keyword">binaries:</span>
+      - <span class="string">/usr/bin/npm</span>
+      - <span class="string">/usr/bin/node</span>
+    <span class="keyword">destinations:</span>
+      - <span class="keyword">host:</span> <span class="string">"registry.npmjs.org"</span>
+    <span class="keyword">action:</span> <span class="string">allow</span>
+
+  <span class="comment"># Rule 3: Python with L7 inspection (restrict to specific API paths)</span>
+  - <span class="keyword">name:</span> <span class="string">"python-stripe-api"</span>
+    <span class="keyword">binaries:</span>
+      - <span class="string">/usr/bin/python3</span>
+    <span class="keyword">destinations:</span>
+      - <span class="keyword">host:</span> <span class="string">"api.stripe.com"</span>
+    <span class="keyword">protocol:</span> <span class="string">rest</span>  <span class="comment"># Enable L7 inspection</span>
+    <span class="keyword">rules:</span>
+      - <span class="keyword">methods:</span> [<span class="string">GET</span>, <span class="string">POST</span>]
+        <span class="keyword">paths:</span>
+          - <span class="string">"/v1/charges/**"</span>
+          - <span class="string">"/v1/customers/**"</span>
+        <span class="comment"># Deny: /v1/transfers/**, /v1/payouts/**</span>
+    <span class="keyword">action:</span> <span class="string">allow</span>
+
+  <span class="comment"># Rule 4: Wildcard patterns</span>
+  - <span class="keyword">name:</span> <span class="string">"google-ai-apis"</span>
+    <span class="keyword">binaries:</span>
+      - <span class="string">"*"</span>  <span class="comment"># Any binary</span>
+    <span class="keyword">destinations:</span>
+      <span class="comment"># Single label wildcard</span>
+      - <span class="keyword">host:</span> <span class="string">"*.googleapis.com"</span>
+      <span class="comment"># Recursive wildcard</span>
+      - <span class="keyword">host:</span> <span class="string">"**.google.com"</span>
+      <span class="comment"># Intra-label wildcard</span>
+      - <span class="keyword">host:</span> <span class="string">"*-aiplatform.googleapis.com"</span>
+    <span class="keyword">action:</span> <span class="string">allow</span></pre>
+
+        <h4>Upstream / Downstream Connections</h4>
+
+        <div class="upstream-downstream">
+          <div>
+            <strong>Upstream (receives from):</strong>
+            <ul>
+              <li>Agent network syscalls (connect, sendto)</li>
+              <li>Layer 5 (inference requests routed here)</li>
+              <li>Gateway (policy updates, hot-reloadable)</li>
+            </ul>
+          </div>
+          <div class="arrow">→</div>
+          <div>
+            <strong>Downstream (sends to):</strong>
+            <ul>
+              <li>External endpoints (if allowed)</li>
+              <li>Audit log (all decisions logged)</li>
+              <li>Agent (DENY responses)</li>
+            </ul>
+          </div>
+        </div>
+
+        <h4>Creating Custom Network Rules</h4>
+
+        <pre class="code-block"><span class="comment"># Apply custom network policy</span>
+openshell policy set my-sandbox --network-policy ./my-network-policy.yaml
+
+<span class="comment"># View current policy</span>
+openshell policy get my-sandbox --format yaml
+
+<span class="comment"># Hot-reload (no sandbox restart needed)</span>
+openshell policy reload my-sandbox</pre>
+
+        <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/" target="_blank">NVIDIA OpenShell Security Documentation</a></p>
+
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <!-- LAYER 2: FILESYSTEM -->
+    <!-- ============================================ -->
+    <div class="layer-deep filesystem">
+      <div class="layer-header">Layer 2: FILESYSTEM - Landlock LSM & Path Control</div>
+      <div class="layer-content">
+
+        <h4>What It Does (High Level)</h4>
+        <p>Controls which filesystem paths the agent can read, write, or execute. Enforced at the <strong>kernel level</strong> - cannot be bypassed from userspace.</p>
+
+        <h4>Technical Implementation</h4>
+
+        <div class="tech-detail">
+          <h5>Core Technology: Landlock LSM</h5>
+          <p><strong>Landlock</strong> is a Linux Security Module (LSM) available in kernel 5.13+ (Ubuntu 22.04+). Unlike AppArmor or SELinux, Landlock is <strong>stackable</strong> and can be used by unprivileged processes to sandbox themselves.</p>
+        </div>
+
+        <div class="diagram-container">
+          <h4>Landlock Enforcement Flow</h4>
+          <div class="mermaid">
+flowchart TB
+    subgraph USERSPACE["Userspace"]
+        AGENT["Agent calls open('/etc/passwd', O_RDONLY)"]
+        SUPERVISOR["Supervisor<br/>(applied Landlock rules at startup)"]
+    end
+
+    subgraph KERNEL["Kernel Space"]
+        VFS["VFS Layer<br/>(Virtual File System)"]
+        LANDLOCK["Landlock LSM Hook"]
+        RULES["Landlock Ruleset<br/>(compiled at sandbox creation)"]
+        FS["Actual Filesystem"]
+    end
+
+    AGENT -->|"syscall"| VFS
+    VFS --> LANDLOCK
+    LANDLOCK -->|"check"| RULES
+    RULES -->|"ALLOW"| FS
+    RULES -->|"DENY"| AGENT
+
+    SUPERVISOR -.->|"landlock_add_rule()<br/>landlock_restrict_self()"| RULES
+
+    style LANDLOCK fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style RULES fill:#c8e6c9,stroke:#76b900
+          </div>
+        </div>
+
+        <h4>How Paths Are Created and Managed</h4>
+
+        <p>The Supervisor creates the Landlock ruleset at sandbox startup. Once <code>landlock_restrict_self()</code> is called, the rules are <strong>immutable</strong> for that process tree.</p>
+
+        <pre class="code-block"><span class="comment">// Simplified Landlock setup (what Supervisor does internally)</span>
+
+<span class="comment">// 1. Create a new ruleset</span>
+<span class="keyword">struct</span> landlock_ruleset_attr ruleset_attr = {
+    .handled_access_fs = LANDLOCK_ACCESS_FS_READ_FILE |
+                         LANDLOCK_ACCESS_FS_WRITE_FILE |
+                         LANDLOCK_ACCESS_FS_EXECUTE |
+                         LANDLOCK_ACCESS_FS_MAKE_REG |
+                         ...
+};
+<span class="keyword">int</span> ruleset_fd = landlock_create_ruleset(&ruleset_attr, <span class="keyword">sizeof</span>(ruleset_attr), <span class="string">0</span>);
+
+<span class="comment">// 2. Add rules for read-only paths</span>
+<span class="keyword">struct</span> landlock_path_beneath_attr path_attr = {
+    .allowed_access = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR,
+    .parent_fd = open(<span class="string">"/usr"</span>, O_PATH)
+};
+landlock_add_rule(ruleset_fd, LANDLOCK_RULE_PATH_BENEATH, &path_attr, <span class="string">0</span>);
+
+<span class="comment">// 3. Add rules for read-write paths</span>
+path_attr.allowed_access = LANDLOCK_ACCESS_FS_READ_FILE |
+                           LANDLOCK_ACCESS_FS_WRITE_FILE |
+                           LANDLOCK_ACCESS_FS_MAKE_REG;
+path_attr.parent_fd = open(<span class="string">"/sandbox"</span>, O_PATH);
+landlock_add_rule(ruleset_fd, LANDLOCK_RULE_PATH_BENEATH, &path_attr, <span class="string">0</span>);
+
+<span class="comment">// 4. Enforce the ruleset (irreversible!)</span>
+prctl(PR_SET_NO_NEW_PRIVS, <span class="string">1</span>, <span class="string">0</span>, <span class="string">0</span>, <span class="string">0</span>);  <span class="comment">// Required first</span>
+landlock_restrict_self(ruleset_fd, <span class="string">0</span>);          <span class="comment">// Apply rules</span>
+
+<span class="comment">// After this point, the process (and all children) are restricted</span>
+<span class="comment">// Rules CANNOT be removed or modified</span></pre>
+
+        <h4>Default Filesystem Policy</h4>
+
+        <pre class="code-block"><span class="comment"># filesystem_policy.yaml (default)</span>
+
+<span class="keyword">version:</span> <span class="string">"1"</span>
+
+<span class="keyword">read_only:</span>
+  <span class="comment"># System binaries and libraries</span>
+  - <span class="string">/usr</span>
+  - <span class="string">/lib</span>
+  - <span class="string">/lib64</span>
+
+  <span class="comment"># System configuration (read but not write)</span>
+  - <span class="string">/etc</span>
+
+  <span class="comment"># Proc filesystem (process info)</span>
+  - <span class="string">/proc</span>
+
+  <span class="comment"># Device nodes (limited)</span>
+  - <span class="string">/dev/urandom</span>
+  - <span class="string">/dev/null</span>
+  - <span class="string">/dev/zero</span>
+
+  <span class="comment"># Application code (mounted from host)</span>
+  - <span class="string">/app</span>
+
+  <span class="comment"># Logs (read for debugging)</span>
+  - <span class="string">/var/log</span>
+
+<span class="keyword">read_write:</span>
+  <span class="comment"># Agent workspace - this is where the project lives</span>
+  - <span class="string">/sandbox</span>
+
+  <span class="comment"># Temporary files</span>
+  - <span class="string">/tmp</span>
+
+  <span class="comment"># PTY devices (for terminal)</span>
+  - <span class="string">/dev/pts</span>
+
+<span class="keyword">no_access:</span>
+  <span class="comment"># Sensitive paths (hidden via mount namespace before Landlock)</span>
+  - <span class="string">/root</span>
+  - <span class="string">/home</span>
+  - <span class="string">/var/run/secrets</span></pre>
+
+        <h4>Creating Custom Filesystem Paths</h4>
+
+        <pre class="code-block"><span class="comment"># custom_filesystem.yaml</span>
+
+<span class="keyword">version:</span> <span class="string">"1"</span>
+
+<span class="comment"># Inherit defaults</span>
+<span class="keyword">extends:</span> <span class="string">"default"</span>
+
+<span class="comment"># Add custom read-only paths</span>
+<span class="keyword">read_only:</span>
+  <span class="comment"># Include defaults plus:</span>
+  - <span class="string">/opt/mycompany/libs</span>      <span class="comment"># Company shared libraries</span>
+  - <span class="string">/data/models</span>             <span class="comment"># ML models (read-only)</span>
+  - <span class="string">/etc/myapp</span>               <span class="comment"># App configuration</span>
+
+<span class="comment"># Add custom read-write paths</span>
+<span class="keyword">read_write:</span>
+  <span class="comment"># Include defaults plus:</span>
+  - <span class="string">/sandbox</span>
+  - <span class="string">/tmp</span>
+  - <span class="string">/var/cache/myapp</span>         <span class="comment"># Application cache</span>
+  - <span class="string">/data/outputs</span>            <span class="comment"># Where agent writes results</span>
+
+<span class="comment"># Explicitly deny (even if parent is allowed)</span>
+<span class="keyword">deny:</span>
+  - <span class="string">/etc/shadow</span>              <span class="comment"># Never readable</span>
+  - <span class="string">/etc/sudoers</span>             <span class="comment"># Never readable</span></pre>
+
+        <pre class="code-block"><span class="comment"># Apply in Blueprint</span>
+
+<span class="keyword">spec:</span>
+  <span class="keyword">policy:</span>
+    <span class="keyword">filesystem:</span>
+      <span class="keyword">config_file:</span> <span class="string">"./custom_filesystem.yaml"</span>
+
+      <span class="comment"># Or inline:</span>
+      <span class="keyword">read_write:</span>
+        - <span class="string">/sandbox</span>
+        - <span class="string">/tmp</span>
+        - <span class="string">/data/outputs</span></pre>
+
+        <div class="tech-detail">
+          <h5>Important: Filesystem Policy is NOT Hot-Reloadable</h5>
+          <p>Unlike network policy, filesystem policy is <strong>compiled into the Landlock ruleset at sandbox creation</strong>. Changing it requires destroying and recreating the sandbox.</p>
+        </div>
+
+        <h4>Inode-Type Tailoring</h4>
+        <p>Landlock rules are adjusted based on whether paths are directories or files:</p>
+        <ul>
+          <li><strong>Directory:</strong> Gets <code>READ_DIR</code>, <code>REMOVE_DIR</code>, <code>MAKE_*</code> permissions</li>
+          <li><strong>File:</strong> Gets <code>READ_FILE</code>, <code>WRITE_FILE</code>, <code>EXECUTE</code> permissions</li>
+        </ul>
+        <p>The Supervisor detects this automatically when building the ruleset.</p>
+
+        <h4>Upstream / Downstream Connections</h4>
+
+        <div class="upstream-downstream">
+          <div>
+            <strong>Upstream (receives from):</strong>
+            <ul>
+              <li>Layer 3 (syscall must pass seccomp first)</li>
+              <li>Agent file operations (open, read, write, unlink)</li>
+            </ul>
+          </div>
+          <div class="arrow">→</div>
+          <div>
+            <strong>Downstream (sends to):</strong>
+            <ul>
+              <li>Actual filesystem (if allowed)</li>
+              <li>Agent (EACCES error if denied)</li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="citation">Source: <a href="https://docs.kernel.org/userspace-api/landlock.html" target="_blank">Linux Kernel Landlock Documentation</a>, <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/" target="_blank">NVIDIA OpenShell Security</a></p>
+
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <!-- LAYER 3: PROCESS -->
+    <!-- ============================================ -->
+    <div class="layer-deep process">
+      <div class="layer-header">Layer 3: PROCESS - Capabilities, Seccomp & Resource Limits</div>
+      <div class="layer-content">
+
+        <h4>What It Does (High Level)</h4>
+        <p>Controls what the agent process CAN DO at the system level: which syscalls it can make, which capabilities it has, and how many resources it can consume.</p>
+
+        <h4>Technical Implementation</h4>
+
+        <div class="diagram-container">
+          <h4>Process Security Stack</h4>
+          <div class="mermaid">
+flowchart TB
+    subgraph AGENT["Agent Process"]
+        SYSCALL["Agent makes syscall<br/>(e.g., socket(), ptrace())"]
+    end
+
+    subgraph CHECKS["Security Checks (in order)"]
+        CAP["1. Capability Check<br/>Does process have required cap?"]
+        SECCOMP["2. Seccomp-BPF Filter<br/>Is syscall in allowlist?"]
+        LSM["3. LSM Hooks<br/>(Landlock, etc.)"]
+    end
+
+    subgraph KERNEL["Kernel"]
+        EXEC["Execute Syscall"]
+    end
+
+    SYSCALL --> CAP
+    CAP -->|"Has cap"| SECCOMP
+    CAP -->|"Missing cap"| DENY1["EPERM"]
+    SECCOMP -->|"Allowed"| LSM
+    SECCOMP -->|"Blocked"| DENY2["SIGSYS / EPERM"]
+    LSM -->|"Allowed"| EXEC
+    LSM -->|"Blocked"| DENY3["EACCES"]
+
+    style CAP fill:#fff3e0,stroke:#f57c00
+    style SECCOMP fill:#ffecb3,stroke:#f57c00
+    style LSM fill:#ffe0b2,stroke:#f57c00
+          </div>
+        </div>
+
+        <h4>3.1 Capability Dropping</h4>
+
+        <p>Linux capabilities break root into ~40 distinct privileges. OpenShell drops dangerous ones:</p>
+
+        <pre class="code-block"><span class="comment"># Capabilities dropped at entrypoint (via capsh)</span>
+
+<span class="comment"># Dangerous admin capabilities</span>
+CAP_SYS_ADMIN     <span class="comment"># Mount, namespace, many admin ops - THE most dangerous</span>
+CAP_SYS_PTRACE    <span class="comment"># Debug/trace other processes - can steal secrets</span>
+CAP_SYS_CHROOT    <span class="comment"># Change root directory - escape sandbox</span>
+
+<span class="comment"># Network capabilities</span>
+CAP_NET_RAW       <span class="comment"># Raw sockets - bypass proxy, packet sniffing</span>
+CAP_NET_BIND_SERVICE  <span class="comment"># Bind to ports < 1024</span>
+
+<span class="comment"># File capabilities</span>
+CAP_DAC_OVERRIDE  <span class="comment"># Bypass file permission checks - read anything</span>
+CAP_FOWNER        <span class="comment"># Bypass ownership checks</span>
+CAP_FSETID        <span class="comment"># Set SUID/SGID bits</span>
+CAP_SETFCAP       <span class="comment"># Set file capabilities</span>
+
+<span class="comment"># Other dangerous caps</span>
+CAP_MKNOD         <span class="comment"># Create device nodes</span>
+CAP_AUDIT_WRITE   <span class="comment"># Write to audit log</span>
+
+<span class="comment"># Dropped during privilege step-down</span>
+CAP_SETUID        <span class="comment"># Change UID</span>
+CAP_SETGID        <span class="comment"># Change GID</span>
+CAP_CHOWN         <span class="comment"># Change file ownership</span>
+CAP_KILL          <span class="comment"># Send signals to other processes</span></pre>
+
+        <div class="tech-detail">
+          <h5>Fail-Closed Behavior</h5>
+          <p>Supervisor retains <code>CAP_SETPCAP</code> only to clear the bounding set. Spawn <strong>aborts</strong> unless the bounding set ends up empty. Set <code>NEMOCLAW_REQUIRE_CAP_DROP=1</code> for strict mode.</p>
+        </div>
+
+        <h4>3.2 Seccomp-BPF Filters</h4>
+
+        <p>Seccomp (Secure Computing) filters syscalls using BPF programs:</p>
+
+        <pre class="code-block"><span class="comment"># Simplified seccomp filter (what OpenShell applies)</span>
+
+<span class="comment"># First, set no-new-privileges (required for seccomp)</span>
+prctl(PR_SET_NO_NEW_PRIVS, <span class="string">1</span>);
+
+<span class="comment"># Then apply seccomp filter</span>
+<span class="keyword">struct</span> sock_filter filter[] = {
+    <span class="comment">/* Load syscall number */</span>
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(<span class="keyword">struct</span> seccomp_data, nr)),
+
+    <span class="comment">/* Block dangerous syscalls */</span>
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ptrace, <span class="string">0</span>, <span class="string">1</span>),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, <span class="string">0</span>, <span class="string">3</span>),
+    <span class="comment">/* For socket(), check domain - block AF_PACKET, AF_NETLINK */</span>
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(<span class="keyword">struct</span> seccomp_data, args[<span class="string">0</span>])),
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AF_PACKET, <span class="string">0</span>, <span class="string">1</span>),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+
+    <span class="comment">/* Allow everything else */</span>
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+};
+
+seccomp(SECCOMP_SET_MODE_FILTER, <span class="string">0</span>, &prog);</pre>
+
+        <h4>3.3 Resource Limits (ulimit / cgroups)</h4>
+
+        <pre class="code-block"><span class="comment"># Resource limits applied to sandbox</span>
+
+<span class="comment"># Process limit - prevents fork bombs</span>
+ulimit -u <span class="string">512</span>    <span class="comment"># Max 512 processes</span>
+
+<span class="comment"># File descriptor limit</span>
+ulimit -n <span class="string">65536</span>  <span class="comment"># Max 65536 open files</span>
+
+<span class="comment"># Docker equivalent</span>
+docker run \
+  --ulimit nproc=<span class="string">512</span>:<span class="string">512</span> \
+  --ulimit nofile=<span class="string">65536</span>:<span class="string">65536</span> \
+  --memory=<span class="string">4g</span> \
+  --cpus=<span class="string">2</span> \
+  ...
+
+<span class="comment"># In Blueprint</span>
+<span class="keyword">spec:</span>
+  <span class="keyword">resources:</span>
+    <span class="keyword">limits:</span>
+      <span class="keyword">processes:</span> <span class="string">512</span>
+      <span class="keyword">file_descriptors:</span> <span class="string">65536</span>
+      <span class="keyword">memory:</span> <span class="string">"4Gi"</span>
+      <span class="keyword">cpu:</span> <span class="string">"2"</span></pre>
+
+        <h4>Application Order (Critical!)</h4>
+
+        <pre class="code-block"><span class="comment"># OpenShell applies security in this exact order:</span>
+
+<span class="string">1.</span> Namespace entry       <span class="comment"># Enter isolated namespaces</span>
+<span class="string">2.</span> Privilege drop        <span class="comment"># Drop capabilities, switch to unprivileged user</span>
+<span class="string">3.</span> Landlock              <span class="comment"># Apply filesystem restrictions</span>
+<span class="string">4.</span> Seccomp               <span class="comment"># Apply syscall filters</span>
+
+<span class="comment"># Why this order?</span>
+<span class="comment"># - Namespaces must be entered before dropping privs (some need CAP_SYS_ADMIN)</span>
+<span class="comment"># - Landlock before seccomp because Landlock setup needs syscalls</span>
+<span class="comment"># - Seccomp last because once applied, even setup syscalls are filtered</span></pre>
+
+        <h4>Upstream / Downstream Connections</h4>
+
+        <div class="upstream-downstream">
+          <div>
+            <strong>Upstream (receives from):</strong>
+            <ul>
+              <li>Agent syscalls (all system calls)</li>
+              <li>Supervisor (applies rules at startup)</li>
+            </ul>
+          </div>
+          <div class="arrow">→</div>
+          <div>
+            <strong>Downstream (sends to):</strong>
+            <ul>
+              <li>Layer 2 (if file-related syscall allowed)</li>
+              <li>Layer 1 (if network syscall allowed)</li>
+              <li>Agent (EPERM/SIGSYS if blocked)</li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="citation">Source: <a href="https://man7.org/linux/man-pages/man7/capabilities.7.html" target="_blank">Linux Capabilities</a>, <a href="https://man7.org/linux/man-pages/man2/seccomp.2.html" target="_blank">Seccomp</a></p>
+
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <!-- LAYER 4: GATEWAY AUTH -->
+    <!-- ============================================ -->
+    <div class="layer-deep gateway">
+      <div class="layer-header">Layer 4: GATEWAY AUTHENTICATION - Session & Device Control</div>
+      <div class="layer-content">
+
+        <h4>What It Does (High Level)</h4>
+        <p>Authenticates connections to the control plane (Gateway). Ensures only authorized clients can manage sandboxes and access credentials.</p>
+
+        <h4>Technical Implementation</h4>
+
+        <div class="diagram-container">
+          <h4>Gateway Authentication Flow</h4>
+          <div class="mermaid">
+sequenceDiagram
+    participant CLI as CLI / SDK
+    participant GW as Gateway
+    participant CS as Credential Store
+    participant SB as Sandbox
+
+    Note over CLI,GW: Device Authentication
+    CLI->>GW: Connect (device token)
+    GW->>GW: Validate device in allowlist
+    GW-->>CLI: Session established
+
+    Note over CLI,SB: Sandbox Creation
+    CLI->>GW: Create sandbox (blueprint)
+    GW->>GW: Check permissions (scopes)
+    GW->>CS: Generate sandbox token
+    CS-->>GW: JWT token
+    GW->>SB: Provision with token
+    SB->>GW: Supervisor session (token)
+    GW-->>CLI: Sandbox ready
+
+    Note over CLI,SB: Credential Access
+    SB->>GW: Request inference credentials
+    GW->>GW: Validate sandbox token
+    GW->>CS: Fetch API key for provider
+    CS-->>GW: Credentials
+    GW-->>SB: Inject at inference.local
+          </div>
+        </div>
+
+        <h4>Gateway Binding</h4>
+
+        <pre class="code-block"><span class="comment"># Gateway binds to loopback by default (security)</span>
+NEMOCLAW_GATEWAY_BIND_ADDRESS=<span class="string">127.0.0.1</span>
+
+<span class="comment"># This means:</span>
+<span class="comment"># - Only local processes can connect to Gateway</span>
+<span class="comment"># - Remote attackers cannot reach Gateway API</span>
+<span class="comment"># - Sandbox communicates via host network loopback</span></pre>
+
+        <h4>Auto-Pair Allowlist</h4>
+
+        <pre class="code-block"><span class="comment"># Only these clients can auto-pair (no manual approval needed)</span>
+
+<span class="keyword">auto_pair_allowlist:</span>
+  - <span class="string">cli</span>              <span class="comment"># openshell CLI</span>
+  - <span class="string">openclaw-cli</span>     <span class="comment"># OpenClaw CLI</span>
+  - <span class="string">openclaw-control-ui</span>  <span class="comment"># Control UI</span>
+
+<span class="comment"># CRITICAL: operator.admin scope NEVER auto-approved</span>
+<span class="comment"># Requires explicit manual approval for admin operations</span></pre>
+
+        <h4>Sandbox Token (JWT)</h4>
+
+        <pre class="code-block"><span class="comment"># From compute_driver.proto</span>
+
+<span class="comment">// Gateway-minted JWT identifying sandbox to gateway</span>
+<span class="comment">// Driver materializes via native secret mechanisms</span>
+<span class="comment">// NEVER echoed to public Sandbox proto</span>
+<span class="keyword">string</span> sandbox_token = <span class="string">11</span> [(<span class="keyword">openshell.options.v1.secret</span>) = <span class="keyword">true</span>];
+
+<span class="comment"># Token contains:</span>
+<span class="comment"># - Sandbox ID</span>
+<span class="comment"># - Allowed scopes (which APIs sandbox can call)</span>
+<span class="comment"># - Expiration time</span>
+<span class="comment"># - Blueprint hash (for verification)</span></pre>
+
+        <h4>Permission Scopes</h4>
+
+        <table>
+          <tr>
+            <th>Scope</th>
+            <th>Allows</th>
+            <th>Auto-Approve?</th>
+          </tr>
+          <tr>
+            <td><code>sandbox.read</code></td>
+            <td>Read sandbox state, logs</td>
+            <td>Yes</td>
+          </tr>
+          <tr>
+            <td><code>sandbox.write</code></td>
+            <td>Create, modify sandboxes</td>
+            <td>Yes (for allowlisted clients)</td>
+          </tr>
+          <tr>
+            <td><code>inference.request</code></td>
+            <td>Make inference requests</td>
+            <td>Yes (from sandbox)</td>
+          </tr>
+          <tr>
+            <td><code>credential.read</code></td>
+            <td>Access stored credentials</td>
+            <td>No (injected by Gateway only)</td>
+          </tr>
+          <tr>
+            <td><code>operator.admin</code></td>
+            <td>Admin operations</td>
+            <td><strong>NEVER</strong></td>
+          </tr>
+        </table>
+
+        <h4>Upstream / Downstream Connections</h4>
+
+        <div class="upstream-downstream">
+          <div>
+            <strong>Upstream (receives from):</strong>
+            <ul>
+              <li>CLI/SDK (user commands)</li>
+              <li>Supervisor (sandbox session)</li>
+              <li>Layer 5 (inference requests)</li>
+            </ul>
+          </div>
+          <div class="arrow">→</div>
+          <div>
+            <strong>Downstream (sends to):</strong>
+            <ul>
+              <li>Credential Store (fetch secrets)</li>
+              <li>Layer 1 (forward authenticated requests)</li>
+              <li>Supervisor (policy updates)</li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md" target="_blank">NVIDIA Security Best Practices</a></p>
+
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <!-- LAYER 5: INFERENCE -->
+    <!-- ============================================ -->
+    <div class="layer-deep inference">
+      <div class="layer-header">Layer 5: INFERENCE - Credential Isolation & Model Routing</div>
+      <div class="layer-content">
+
+        <h4>What It Does (High Level)</h4>
+        <p>Intercepts all LLM inference requests, injects credentials from the host, and routes to the configured provider. <strong>Agent NEVER sees API keys.</strong></p>
+
+        <h4>Technical Implementation</h4>
+
+        <div class="diagram-container">
+          <h4>Inference Routing Architecture</h4>
+          <div class="mermaid">
+sequenceDiagram
+    participant A as Agent
+    participant IL as inference.local<br/>(Virtual Endpoint)
+    participant PP as Policy Proxy<br/>(on Host)
+    participant GW as Gateway
+    participant CS as Credential Store
+    participant M as Model Provider<br/>(Nemotron, OpenAI, etc.)
+
+    A->>IL: POST /v1/chat/completions<br/>(NO credentials)
+    IL->>PP: Intercepted
+    PP->>PP: Validate request format
+    PP->>GW: Request credentials for provider
+    GW->>CS: Fetch API key
+    CS-->>GW: api_key=sk-xxx...
+    GW-->>PP: Credentials
+    PP->>PP: Inject Authorization header
+    PP->>M: POST with credentials
+    M-->>PP: Response
+    PP->>PP: Strip any credential echoes
+    PP-->>A: Response (clean)
+
+    Note over A,M: Agent never sees sk-xxx...
+          </div>
+        </div>
+
+        <h4>How inference.local Works</h4>
+
+        <pre class="code-block"><span class="comment"># Inside the sandbox, there's a loopback metadata server</span>
+<span class="comment"># It responds to requests to "inference.local"</span>
+
+<span class="comment"># Agent code thinks it's calling a normal API:</span>
+response = requests.post(
+    <span class="string">"http://inference.local/v1/chat/completions"</span>,
+    json={
+        <span class="string">"model"</span>: <span class="string">"nemotron-3-ultra"</span>,
+        <span class="string">"messages"</span>: [{<span class="string">"role"</span>: <span class="string">"user"</span>, <span class="string">"content"</span>: <span class="string">"Hello"</span>}]
+    }
+    <span class="comment"># NO Authorization header needed!</span>
+)
+
+<span class="comment"># What actually happens:</span>
+<span class="comment"># 1. DNS for inference.local resolves to 127.0.0.1 (loopback)</span>
+<span class="comment"># 2. Loopback server (part of Supervisor) receives request</span>
+<span class="comment"># 3. Request forwarded to Policy Proxy on host</span>
+<span class="comment"># 4. Policy Proxy contacts Gateway for credentials</span>
+<span class="comment"># 5. Credentials injected, request sent to real provider</span>
+<span class="comment"># 6. Response returned (credentials stripped)</span></pre>
+
+        <h4>Credential Placeholder Resolution</h4>
+
+        <pre class="code-block"><span class="comment"># Credentials are configured as placeholders on the host</span>
+
+<span class="comment"># ~/.openshell/credentials.yaml</span>
+<span class="keyword">providers:</span>
+  <span class="keyword">nvidia:</span>
+    <span class="keyword">api_key:</span> <span class="string">"${NVIDIA_API_KEY}"</span>  <span class="comment"># Resolved from env</span>
+    <span class="keyword">endpoint:</span> <span class="string">"https://api.nvidia.com/v1"</span>
+
+  <span class="keyword">openai:</span>
+    <span class="keyword">api_key:</span> <span class="string">"${OPENAI_API_KEY}"</span>
+    <span class="keyword">endpoint:</span> <span class="string">"https://api.openai.com/v1"</span>
+
+  <span class="keyword">anthropic:</span>
+    <span class="keyword">api_key:</span> <span class="string">"${ANTHROPIC_API_KEY}"</span>
+    <span class="keyword">endpoint:</span> <span class="string">"https://api.anthropic.com"</span>
+
+<span class="comment"># In Blueprint, specify which provider to use:</span>
+<span class="keyword">spec:</span>
+  <span class="keyword">inference:</span>
+    <span class="keyword">provider:</span> <span class="string">nvidia</span>
+    <span class="keyword">model:</span> <span class="string">nemotron-3-ultra</span></pre>
+
+        <h4>Why This Architecture?</h4>
+
+        <table>
+          <tr>
+            <th>Risk</th>
+            <th>How Inference Layer Prevents It</th>
+          </tr>
+          <tr>
+            <td>Agent leaks API key in logs</td>
+            <td>Agent never has the key</td>
+          </tr>
+          <tr>
+            <td>Agent sends key to attacker endpoint</td>
+            <td>Key only injected for allowed destinations</td>
+          </tr>
+          <tr>
+            <td>Agent stores key in memory/files</td>
+            <td>Key never in sandbox memory</td>
+          </tr>
+          <tr>
+            <td>Compromised agent exfiltrates key</td>
+            <td>Nothing to exfiltrate</td>
+          </tr>
+        </table>
+
+        <h4>Configuring Inference Providers</h4>
+
+        <pre class="code-block"><span class="comment"># CLI commands</span>
+
+<span class="comment"># Set provider and model</span>
+openshell inference set --provider nvidia --model nemotron-3-ultra
+
+<span class="comment"># Configure credentials (stored on host, never in sandbox)</span>
+openshell credentials set nvidia --api-key <span class="string">"$NVIDIA_API_KEY"</span>
+
+<span class="comment"># Use local inference (Ollama)</span>
+openshell inference set --provider ollama --model llama3.3:70b --endpoint http://localhost:11434
+
+<span class="comment"># View current configuration</span>
+openshell inference get</pre>
+
+        <h4>Upstream / Downstream Connections</h4>
+
+        <div class="upstream-downstream">
+          <div>
+            <strong>Upstream (receives from):</strong>
+            <ul>
+              <li>Agent inference requests (to inference.local)</li>
+              <li>Supervisor (forwards to host)</li>
+            </ul>
+          </div>
+          <div class="arrow">→</div>
+          <div>
+            <strong>Downstream (sends to):</strong>
+            <ul>
+              <li>Layer 4 (Gateway for credentials)</li>
+              <li>Layer 1 (Network policy for outbound)</li>
+              <li>Model Provider (actual API call)</li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/inference/about-inference-routing.md" target="_blank">NVIDIA Inference Routing Documentation</a></p>
+
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <!-- HOW LAYERS CONNECT -->
+    <!-- ============================================ -->
+    <h2>How All Layers Connect: Complete Request Flows</h2>
+
+    <h3>Flow 1: Agent Reads a File</h3>
+
+    <div class="diagram-container">
+      <div class="mermaid">
+sequenceDiagram
+    participant A as Agent
+    participant L3 as Layer 3: Process
+    participant L2 as Layer 2: Filesystem
+    participant FS as Filesystem
+
+    A->>L3: open("/sandbox/src/main.py", O_RDONLY)
+    L3->>L3: Seccomp: open() allowed
+    L3->>L3: Capabilities: OK
+    L3->>L2: Syscall passed
+
+    L2->>L2: Landlock: /sandbox is read_write
+    L2->>FS: Access granted
+
+    FS-->>A: File contents
+      </div>
+    </div>
+
+    <h3>Flow 2: Agent Makes Network Request</h3>
+
+    <div class="diagram-container">
+      <div class="mermaid">
+sequenceDiagram
+    participant A as Agent
+    participant L3 as Layer 3: Process
+    participant L1 as Layer 1: Network
+    participant EXT as External (github.com)
+
+    A->>L3: socket(AF_INET, SOCK_STREAM)
+    L3->>L3: Seccomp: socket(AF_INET) allowed
+    Note over L3: (AF_PACKET would be blocked)
+    L3->>A: Socket created
+
+    A->>L3: connect(github.com:443)
+    L3->>L1: Route through CONNECT proxy
+
+    L1->>L1: Binary: /usr/bin/git
+    L1->>L1: Destination: github.com
+    L1->>L1: Policy: git → github.com = ALLOW
+
+    L1->>EXT: Forward connection
+    EXT-->>A: Connected
+      </div>
+    </div>
+
+    <h3>Flow 3: Agent Calls LLM</h3>
+
+    <div class="diagram-container">
+      <div class="mermaid">
+sequenceDiagram
+    participant A as Agent
+    participant L5 as Layer 5: Inference
+    participant L4 as Layer 4: Gateway
+    participant L1 as Layer 1: Network
+    participant M as Model Provider
+
+    A->>L5: POST inference.local/v1/chat
+    L5->>L4: Request credentials
+
+    L4->>L4: Validate sandbox token
+    L4->>L4: Fetch API key from store
+    L4-->>L5: Credentials
+
+    L5->>L1: Forward to api.nvidia.com<br/>(with injected credentials)
+
+    L1->>L1: Destination: api.nvidia.com
+    L1->>L1: Policy: ROUTE (inference)
+    L1->>M: API call
+
+    M-->>L5: Response
+    L5->>L5: Strip credential echoes
+    L5-->>A: Clean response
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Summary: Layer Responsibilities</h2>
+
+    <table>
+      <tr>
+        <th>Layer</th>
+        <th>Technology</th>
+        <th>What It Controls</th>
+        <th>Hot-Reloadable?</th>
+        <th>Enforcement Level</th>
+      </tr>
+      <tr>
+        <td><strong>1. Network</strong></td>
+        <td>CONNECT Proxy + OPA</td>
+        <td>Egress destinations, binary-scoped rules</td>
+        <td>Yes</td>
+        <td>Userspace (proxy)</td>
+      </tr>
+      <tr>
+        <td><strong>2. Filesystem</strong></td>
+        <td>Landlock LSM</td>
+        <td>Path read/write/execute permissions</td>
+        <td>No</td>
+        <td>Kernel</td>
+      </tr>
+      <tr>
+        <td><strong>3. Process</strong></td>
+        <td>Capabilities + Seccomp</td>
+        <td>Syscalls, privileges, resources</td>
+        <td>No</td>
+        <td>Kernel</td>
+      </tr>
+      <tr>
+        <td><strong>4. Gateway</strong></td>
+        <td>JWT + Scopes</td>
+        <td>API access, credential access</td>
+        <td>Yes</td>
+        <td>Application</td>
+      </tr>
+      <tr>
+        <td><strong>5. Inference</strong></td>
+        <td>Credential injection</td>
+        <td>LLM API access, key isolation</td>
+        <td>Yes</td>
+        <td>Application</td>
+      </tr>
+    </table>
+
+    <!-- ============================================ -->
+    <h2>Knowledge Check</h2>
+
+    <div id="quiz-container"></div>
+
+    <script>
+      const quizData = [
+        {
+          id: 'q1',
+          question: 'Which layer uses Landlock LSM for enforcement?',
+          options: [
+            'Layer 1: Network',
+            'Layer 2: Filesystem',
+            'Layer 3: Process',
+            'Layer 4: Gateway'
+          ],
+          correctIndex: 1,
+          explanation: 'Layer 2 (Filesystem) uses Landlock LSM for kernel-level path access control. It cannot be bypassed from userspace.'
+        },
+        {
+          id: 'q2',
+          question: 'Why is filesystem policy NOT hot-reloadable?',
+          options: [
+            'It would be too slow to reload',
+            'Landlock rules are compiled into the kernel at sandbox creation',
+            'The Gateway doesn\'t support it',
+            'It would require root access'
+          ],
+          correctIndex: 1,
+          explanation: 'Landlock rules are compiled into a ruleset and applied via landlock_restrict_self(). Once applied, they are immutable for that process tree. Changing requires sandbox recreation.'
+        },
+        {
+          id: 'q3',
+          question: 'How does the Policy Proxy identify which binary is making a network request?',
+          options: [
+            'The binary sends its name in the request header',
+            'It reads /proc/<pid>/exe and computes SHA256 hash',
+            'The agent declares its binary name',
+            'It checks the environment variables'
+          ],
+          correctIndex: 1,
+          explanation: 'The Policy Proxy reads /proc/<pid>/exe (kernel-trusted path), walks the process tree for ancestors, and computes SHA256 hash on first use.'
+        },
+        {
+          id: 'q4',
+          question: 'What is the correct order of security application in OpenShell?',
+          options: [
+            'Seccomp → Landlock → Namespace → Privilege drop',
+            'Privilege drop → Seccomp → Landlock → Namespace',
+            'Namespace → Privilege drop → Landlock → Seccomp',
+            'Landlock → Seccomp → Namespace → Privilege drop'
+          ],
+          correctIndex: 2,
+          explanation: 'The order is: (1) Namespace entry, (2) Privilege drop, (3) Landlock, (4) Seccomp. This order is required because each step needs syscalls that might be blocked by later steps.'
+        },
+        {
+          id: 'q5',
+          question: 'Where do API credentials for inference live?',
+          options: [
+            'Inside the sandbox environment variables',
+            'In the agent\'s memory',
+            'On the host, injected by Gateway at request time',
+            'In the Blueprint YAML'
+          ],
+          correctIndex: 2,
+          explanation: 'Credentials stay on the host in the Credential Store. The Gateway injects them at request time via the Policy Proxy. The agent never sees raw API keys.'
+        },
+        {
+          id: 'q6',
+          question: 'Which capability is dropped to prevent process debugging?',
+          options: [
+            'CAP_SYS_ADMIN',
+            'CAP_SYS_PTRACE',
+            'CAP_NET_RAW',
+            'CAP_DAC_OVERRIDE'
+          ],
+          correctIndex: 1,
+          explanation: 'CAP_SYS_PTRACE allows debugging/tracing other processes, which could be used to steal secrets from memory. It is dropped at entrypoint.'
+        }
+      ];
+
+      document.addEventListener('DOMContentLoaded', function() {
+        window.quiz = createQuiz('quiz-container', quizData);
+      });
+    </script>
+
+    <!-- ============================================ -->
+    <h2>Primary Source Reading</h2>
+
+    <div style="background: #e8f5e9; padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+      <h4 style="margin-top: 0;">Recommended Reading</h4>
+      <ol>
+        <li>
+          <strong>Linux Landlock Documentation</strong><br/>
+          <a href="https://docs.kernel.org/userspace-api/landlock.html" target="_blank">https://docs.kernel.org/userspace-api/landlock.html</a><br/>
+          <em>Official kernel documentation for Landlock LSM</em>
+        </li>
+        <li>
+          <strong>Linux Capabilities Manual</strong><br/>
+          <a href="https://man7.org/linux/man-pages/man7/capabilities.7.html" target="_blank">https://man7.org/linux/man-pages/man7/capabilities.7.html</a><br/>
+          <em>All ~40 capabilities and what they allow</em>
+        </li>
+        <li>
+          <strong>Seccomp Manual</strong><br/>
+          <a href="https://man7.org/linux/man-pages/man2/seccomp.2.html" target="_blank">https://man7.org/linux/man-pages/man2/seccomp.2.html</a><br/>
+          <em>Syscall filtering with BPF</em>
+        </li>
+        <li>
+          <strong>NVIDIA OpenShell Security</strong><br/>
+          <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/" target="_blank">https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/</a><br/>
+          <em>OpenShell-specific security implementation</em>
+        </li>
+      </ol>
+    </div>
+
+  </article>
+
+  <footer class="lesson-footer">
+    <div class="lesson-nav">
+      <a href="0009-multi-agent-systems.html">← Previous: Multi-Agent Systems</a>
+      <span></span>
+    </div>
+
+    <div class="help-prompt">
+      <strong>Questions?</strong> Ask about:
+      <ul>
+        <li>Writing custom Landlock policies</li>
+        <li>Creating binary-scoped network rules</li>
+        <li>Seccomp filter syntax</li>
+        <li>Debugging policy denials</li>
+      </ul>
+    </div>
+
+    <p>
+      <a href="../reference/0001-glossary.html">View Glossary</a> |
+      <a href="../RESOURCES.md">View Resources</a> |
+      Last updated: 2026-07-22
+    </p>
+  </footer>
+</body>
+</html>

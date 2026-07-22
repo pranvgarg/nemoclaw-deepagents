@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 2: Architecture Deep Dive - Security Model & Connections</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+    <h1>Lesson 2: Architecture Deep Dive</h1>
+    <p class="citation">Understanding the five security layers, policy engine, and how components interact</p>
+
+    <div class="insight">
+      NemoClaw implements a <strong>deny-by-default</strong> security model across five protection layers. Everything is blocked unless explicitly allowed.
+    </div>
+
+    <!-- ============================================ -->
+    <h2>The Five Protection Layers</h2>
+
+    <p>NemoClaw's security isn't just "container isolation" - it's defense in depth across five distinct layers:</p>
+
+    <div class="diagram-container">
+      <h4>Five Protection Layers</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph LAYERS["NemoClaw Security Model"]
+        direction TB
+
+        L1["1. NETWORK<br/>Deny-by-default egress<br/>Binary-scoped rules<br/>L4/L7 inspection<br/>SSRF protection"]
+
+        L2["2. FILESYSTEM<br/>Read-only system paths<br/>Landlock LSM enforcement<br/>Writable: /sandbox, /tmp only"]
+
+        L3["3. PROCESS<br/>Capability drops (capsh)<br/>no-new-privileges<br/>512 process limit<br/>Non-root user, PATH hardening"]
+
+        L4["4. GATEWAY AUTH<br/>Device authentication<br/>Loopback binding (127.0.0.1)<br/>Auto-pair allowlist<br/>operator.admin requires manual approval"]
+
+        L5["5. INFERENCE<br/>All routes through inference.local<br/>Credentials isolated on host<br/>Injected at egress only"]
+    end
+
+    L1 --> L2 --> L3 --> L4 --> L5
+
+    style L1 fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+    style L2 fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style L3 fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+    style L4 fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+    style L5 fill:#fce4ec,stroke:#c2185b,stroke-width:2px
+      </div>
+      <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md" target="_blank">NVIDIA Security Best Practices</a></p>
+    </div>
+
+    <!-- ============================================ -->
+    <h3>Layer 1: Network Security</h3>
+
+    <div class="layer layer-sandbox">
+      <h4>Network Controls</h4>
+      <table>
+        <tr>
+          <th>Control</th>
+          <th>What It Does</th>
+        </tr>
+        <tr>
+          <td><strong>Deny-by-default egress</strong></td>
+          <td>All outbound connections blocked unless explicitly allowed</td>
+        </tr>
+        <tr>
+          <td><strong>Binary-scoped rules</strong></td>
+          <td>Network policies can be tied to specific executables (e.g., only git can access github.com)</td>
+        </tr>
+        <tr>
+          <td><strong>L4/L7 inspection</strong></td>
+          <td>Can inspect both transport (TCP/UDP) and application (HTTP) layers</td>
+        </tr>
+        <tr>
+          <td><strong>SSRF protection</strong></td>
+          <td>Prevents server-side request forgery attacks</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="diagram-container">
+      <h4>Network Policy Decision Flow</h4>
+      <div class="mermaid">
+flowchart LR
+    REQ["Outbound Request<br/>from Agent"]
+    PE["Policy Engine"]
+
+    subgraph DECISIONS["Policy Decisions"]
+        ALLOW["ALLOW<br/>Destination + binary<br/>match policy"]
+        ROUTE["ROUTE<br/>Strip caller creds<br/>Inject backend creds<br/>Forward to model"]
+        DENY["DENY<br/>Block request<br/>Log it"]
+    end
+
+    REQ --> PE
+    PE --> ALLOW
+    PE --> ROUTE
+    PE --> DENY
+
+    style ALLOW fill:#e8f5e9,stroke:#76b900
+    style ROUTE fill:#e3f2fd,stroke:#1a5fb4
+    style DENY fill:#ffebee,stroke:#c62828
+      </div>
+      <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md" target="_blank">NVIDIA Quickstart</a></p>
+    </div>
+
+    <!-- ============================================ -->
+    <h3>Layer 2: Filesystem Security</h3>
+
+    <div class="layer layer-orchestration">
+      <h4>Filesystem Controls (via Landlock LSM)</h4>
+      <table>
+        <tr>
+          <th>Path</th>
+          <th>Permission</th>
+          <th>Purpose</th>
+        </tr>
+        <tr>
+          <td><code>/usr</code>, <code>/lib</code>, <code>/proc</code>, <code>/etc</code></td>
+          <td>Read-only</td>
+          <td>System files - agent cannot modify</td>
+        </tr>
+        <tr>
+          <td><code>/sandbox</code></td>
+          <td>Writable</td>
+          <td>Agent workspace - project files go here</td>
+        </tr>
+        <tr>
+          <td><code>/tmp</code></td>
+          <td>Writable</td>
+          <td>Temporary files only</td>
+        </tr>
+      </table>
+      <p><strong>Enforcement:</strong> Landlock LSM at kernel level (Linux 5.13+) - cannot be bypassed from userspace.</p>
+    </div>
+
+    <p class="citation">
+      "Enforced via Landlock LSM at kernel level on Linux 5.13+"
+      — <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/manage-sandboxes/configure-sandboxes/review-sandbox-hardening.md" target="_blank">NVIDIA Sandbox Hardening</a>
+    </p>
+
+    <!-- ============================================ -->
+    <h3>Layer 3: Process Security</h3>
+
+    <div class="layer layer-agent">
+      <h4>Process Controls</h4>
+      <table>
+        <tr>
+          <th>Control</th>
+          <th>Implementation</th>
+        </tr>
+        <tr>
+          <td><strong>Capability drops</strong></td>
+          <td>Dangerous caps dropped via capsh (prevents privilege escalation)</td>
+        </tr>
+        <tr>
+          <td><strong>no-new-privileges</strong></td>
+          <td>prctl flag - child processes cannot gain more privileges than parent</td>
+        </tr>
+        <tr>
+          <td><strong>Process limit</strong></td>
+          <td>Maximum 512 processes in sandbox</td>
+        </tr>
+        <tr>
+          <td><strong>File descriptor limit</strong></td>
+          <td>Maximum 65536 file descriptors</td>
+        </tr>
+        <tr>
+          <td><strong>Non-root user</strong></td>
+          <td>Runs as 'sandbox' user, not root</td>
+        </tr>
+        <tr>
+          <td><strong>PATH hardening</strong></td>
+          <td>PATH locked to prevent PATH injection attacks</td>
+        </tr>
+      </table>
+    </div>
+
+    <!-- ============================================ -->
+    <h3>Layer 4: Gateway Authentication</h3>
+
+    <div class="layer layer-model">
+      <h4>Gateway Controls</h4>
+      <ul>
+        <li><strong>Device authentication:</strong> Enabled by default</li>
+        <li><strong>Loopback binding:</strong> Gateway binds to 127.0.0.1 only</li>
+        <li><strong>Auto-pair allowlist:</strong> Only <code>cli</code>, <code>openclaw-cli</code>, <code>openclaw-control-ui</code></li>
+        <li><strong>operator.admin scope:</strong> <em>Never auto-approved</em> - requires explicit manual approval</li>
+      </ul>
+    </div>
+
+    <p class="citation">
+      "operator.admin scope never auto-approved - requires explicit manual approval"
+      — <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md" target="_blank">NVIDIA Security Docs</a>
+    </p>
+
+    <!-- ============================================ -->
+    <h3>Layer 5: Inference Security</h3>
+
+    <div class="layer layer-sandbox">
+      <h4>Inference Routing</h4>
+      <ul>
+        <li>All inference requests go to <code>inference.local</code></li>
+        <li>OpenShell intercepts on host</li>
+        <li>Credentials fetched from host credential store</li>
+        <li>Injected at egress via resolver placeholders</li>
+        <li>Agent <strong>never</strong> receives raw API keys</li>
+      </ul>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Complete Data Flow Architecture</h2>
+
+    <p>Here's how a request flows through the entire system:</p>
+
+    <div class="diagram-container">
+      <h4>Complete Request Flow</h4>
+      <div class="mermaid">
+sequenceDiagram
+    participant U as User
+    participant NC as NemoClaw CLI
+    participant BP as Blueprint
+    participant GW as Gateway
+    participant PE as Policy Engine
+    participant SB as Sandbox
+    participant AG as Agent (dcode)
+    participant IL as inference.local
+    participant PR as Privacy Router
+    participant M as Model Provider
+
+    Note over U,M: ONBOARDING PHASE
+    U->>NC: nemoclaw onboard
+    NC->>BP: Resolve blueprint
+    BP->>BP: Verify SHA-256 digest
+    NC->>GW: Create sandbox
+    GW->>PE: Configure policies
+    GW->>SB: Provision container
+    GW->>AG: Install agent
+
+    Note over U,M: EXECUTION PHASE
+    U->>AG: Send task
+    AG->>AG: Inspect → Edit → Run → Test
+    AG->>IL: Request inference
+    IL->>PE: Intercept on host
+    PE->>PE: Validate request
+    PE->>PR: Fetch credentials
+    PR->>M: Forward with credentials
+    M-->>PR: Response
+    PR-->>AG: Return (creds stripped)
+    AG-->>U: Summarize results
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Policy Tiers</h2>
+
+    <p>NemoClaw provides three preset security levels:</p>
+
+    <table class="comparison-table">
+      <tr>
+        <th>Tier</th>
+        <th>Use Case</th>
+        <th>Network Access</th>
+        <th>Third-Party APIs</th>
+      </tr>
+      <tr>
+        <td><strong>Restricted</strong></td>
+        <td>Maximum security, baseline only</td>
+        <td>Minimal egress</td>
+        <td class="no">None</td>
+      </tr>
+      <tr>
+        <td><strong>Balanced</strong> (default)</td>
+        <td>Development workflows</td>
+        <td>Dev tooling allowed</td>
+        <td class="partial">Limited</td>
+      </tr>
+      <tr>
+        <td><strong>Open</strong></td>
+        <td>Maximum flexibility</td>
+        <td>Broad egress</td>
+        <td class="yes">Broad access</td>
+      </tr>
+    </table>
+
+    <!-- ============================================ -->
+    <h2>What Lives Where</h2>
+
+    <div class="diagram-container">
+      <h4>Inside vs Outside the Sandbox</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph OUTSIDE["OUTSIDE SANDBOX (Host)"]
+        NC2["NemoClaw CLI"]
+        GW2["OpenShell Gateway"]
+        PE2["Policy Engine"]
+        CREDS["API Keys & Credentials"]
+        BPRES["Blueprint Resolution"]
+        INJECT["Credential Injection"]
+    end
+
+    subgraph INSIDE["INSIDE SANDBOX (Container)"]
+        AGENT["Agent Runtime (dcode/OpenClaw)"]
+        TOOLS2["Tools: python, node, git, gh, vim"]
+        MEM2["Agent Memory & State"]
+        WRITE["Writable: /sandbox, /tmp"]
+        READ["Read-only: /usr, /lib, /proc, /etc"]
+    end
+
+    OUTSIDE -->|"Policy enforced"| INSIDE
+    INSIDE -->|"Requests to inference.local"| OUTSIDE
+
+    style OUTSIDE fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+    style INSIDE fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+      </div>
+    </div>
+
+    <div class="insight">
+      The key insight: <strong>credentials and policy enforcement live on the host</strong>. The sandbox is a controlled environment where the agent can operate without access to sensitive resources.
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Memory Secret Scanner</h2>
+
+    <p>NemoClaw includes a plugin that scans agent memory writes for credential patterns:</p>
+
+    <table>
+      <tr>
+        <th>Pattern Type</th>
+        <th>Examples</th>
+      </tr>
+      <tr>
+        <td>API Keys</td>
+        <td>OpenAI keys, Anthropic keys, NVIDIA API keys</td>
+      </tr>
+      <tr>
+        <td>Cloud Credentials</td>
+        <td>AWS access keys, GCP service accounts</td>
+      </tr>
+      <tr>
+        <td>Authentication Tokens</td>
+        <td>JWT tokens, OAuth tokens</td>
+      </tr>
+      <tr>
+        <td>Database Credentials</td>
+        <td>Connection strings with passwords</td>
+      </tr>
+    </table>
+
+    <p>The scanner covers <strong>14 high-confidence patterns</strong> and blocks writes to persistent memory files containing these patterns.</p>
+
+    <!-- ============================================ -->
+    <h2>How OpenShell Makes Agents Better for Domains</h2>
+
+    <p>Your question: "How does OpenShell make the agent better for a given domain?"</p>
+
+    <h3>1. Harness Tuning Without Weight Modification</h3>
+
+    <div class="diagram-container">
+      <h4>Harness vs Model</h4>
+      <div class="mermaid">
+flowchart LR
+    subgraph AGENT["Agent System"]
+        subgraph HARNESS["HARNESS (Scaffolding)"]
+            SP["System Prompts"]
+            TD["Tool Descriptions"]
+            MW["Middleware"]
+        end
+
+        subgraph MODEL["MODEL (Thinking)"]
+            W["Weights"]
+            I["Inference"]
+        end
+    end
+
+    HARNESS -->|"Can be tuned"| MODEL
+    MODEL -->|"Returns thinking"| HARNESS
+
+    style HARNESS fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style MODEL fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+      </div>
+    </div>
+
+    <p class="citation">
+      "An agent has two components: the model (thinking) and the harness (scaffolding). The harness includes system prompts, tool descriptions, and middleware around model/tool calls."
+      — <a href="https://www.langchain.com/blog/tuning-the-harness-not-the-model-a-nemotron-3-ultra-playbook" target="_blank">LangChain Harness Tuning Blog</a>
+    </p>
+
+    <h3>2. Context Engineering at Point of Need</h3>
+
+    <p>Key finding from the Nemotron tuning playbook:</p>
+
+    <table>
+      <tr>
+        <th>Guidance Location</th>
+        <th>Effectiveness</th>
+      </tr>
+      <tr>
+        <td>System prompt: "When file read returns full page, assume there is more"</td>
+        <td class="no">Did nothing</td>
+      </tr>
+      <tr>
+        <td>Tool return: Same guidance injected when relevant</td>
+        <td class="yes">Worked!</td>
+      </tr>
+    </table>
+
+    <p>OpenShell's architecture supports <strong>injecting guidance contextually</strong> through the middleware layer rather than overloading system prompts.</p>
+
+    <h3>3. Domain-Specific Benefits</h3>
+
+    <table>
+      <tr>
+        <th>Benefit</th>
+        <th>How OpenShell Enables It</th>
+      </tr>
+      <tr>
+        <td><strong>Reproducible environments</strong></td>
+        <td>Blueprints are versioned, digest-verified, immutable</td>
+      </tr>
+      <tr>
+        <td><strong>Custom tooling</strong></td>
+        <td>Sandbox image includes domain-specific tools (COBOL, Maven, etc.)</td>
+      </tr>
+      <tr>
+        <td><strong>Policy customization</strong></td>
+        <td>Network rules can be scoped to specific binaries and endpoints</td>
+      </tr>
+      <tr>
+        <td><strong>Safe experimentation</strong></td>
+        <td>Isolated sandbox means agent mistakes don't affect host</td>
+      </tr>
+      <tr>
+        <td><strong>Audit trails</strong></td>
+        <td>Logs + snapshots capture agent behavior for compliance</td>
+      </tr>
+    </table>
+
+    <!-- ============================================ -->
+    <h2>Knowledge Check</h2>
+
+    <div id="quiz-container"></div>
+
+    <script>
+      const quizData = [
+        {
+          id: 'q1',
+          question: 'How many protection layers does NemoClaw implement?',
+          options: [
+            'Three layers: Network, Process, Inference',
+            'Five layers: Network, Filesystem, Process, Gateway, Inference',
+            'Four layers: Network, Filesystem, Process, Gateway',
+            'Two layers: Sandbox and Host'
+          ],
+          correctIndex: 1,
+          explanation: 'NemoClaw implements five protection layers: Network, Filesystem, Process, Gateway Authentication, and Inference - all using deny-by-default.'
+        },
+        {
+          id: 'q2',
+          question: 'What technology enforces filesystem restrictions at kernel level?',
+          options: [
+            'Docker container isolation',
+            'Landlock LSM (Linux 5.13+)',
+            'SELinux policies',
+            'AppArmor profiles'
+          ],
+          correctIndex: 1,
+          explanation: 'Landlock LSM (Linux Security Module) enforces filesystem restrictions at kernel level on Linux 5.13+. This cannot be bypassed from userspace.'
+        },
+        {
+          id: 'q3',
+          question: 'Which paths are writable inside the sandbox?',
+          options: [
+            '/usr, /lib, /etc, /proc',
+            '/home, /root, /var',
+            '/sandbox and /tmp only',
+            'All paths are read-only'
+          ],
+          correctIndex: 2,
+          explanation: 'Only /sandbox (agent workspace) and /tmp (temporary files) are writable. System paths like /usr, /lib, /etc, /proc are read-only.'
+        },
+        {
+          id: 'q4',
+          question: 'What happens when an agent makes an inference request?',
+          options: [
+            'Agent sends credentials directly to the model provider',
+            'Request goes to inference.local, intercepted on host, credentials injected',
+            'Gateway fetches credentials and passes to agent',
+            'Agent reads credentials from environment variables'
+          ],
+          correctIndex: 1,
+          explanation: 'All inference routes through inference.local. OpenShell intercepts on host, policy engine validates, credentials are injected from host store. Agent never sees raw API keys.'
+        },
+        {
+          id: 'q5',
+          question: 'Why is guidance more effective in tool returns than system prompts?',
+          options: [
+            'Tool returns have more tokens available',
+            'System prompts are ignored by Nemotron',
+            'Context at point of need is more actionable than standing rules',
+            'Tool returns bypass the policy engine'
+          ],
+          correctIndex: 2,
+          explanation: 'The Nemotron tuning playbook found that guidance injected at the moment of relevance (in tool returns) works better than standing rules in system prompts.'
+        }
+      ];
+
+      document.addEventListener('DOMContentLoaded', function() {
+        window.quiz = createQuiz('quiz-container', quizData);
+      });
+    </script>
+
+    <!-- ============================================ -->
+    <h2>Primary Source Reading</h2>
+
+    <div style="background: #e8f5e9; padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+      <h4 style="margin-top: 0;">Recommended Reading</h4>
+      <p><strong>NVIDIA Security Best Practices</strong></p>
+      <p><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md" target="_blank">https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md</a></p>
+      <p>This page details all five protection layers with implementation specifics.</p>
+    </div>
+
+  </article>
+
+  <footer class="lesson-footer">
+    <div class="lesson-nav">
+      <a href="0001-fundamentals.html">← Previous: Fundamentals</a>
+      <a href="0003-dcode-vs-claude-code.html">Next: dcode vs Claude Code →</a>
+    </div>
+
+    <div class="help-prompt">
+      <strong>Questions?</strong> Ask me about any security layer, policy configuration, or how to customize the architecture for your specific domain.
+    </div>
+
+    <p>
+      <a href="../reference/0001-glossary.html">View Glossary</a> |
+      <a href="../RESOURCES.md">View Resources</a> |
+      Last updated: 2026-07-22
+    </p>
+  </footer>
+</body>
+</html>

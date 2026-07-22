@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reference: NemoClaw Architecture Diagrams</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <style>
+    @media print {
+      .diagram-container {
+        page-break-inside: avoid;
+        margin: 1rem 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>Architecture Diagrams Reference</h1>
+  <p class="citation">Print-friendly reference of all NemoClaw architecture diagrams</p>
+
+  <!-- Diagram 1: Component Hierarchy -->
+  <div class="diagram-container">
+    <h4>1. Component Hierarchy (Outside to Inside)</h4>
+    <div class="mermaid">
+flowchart TB
+    subgraph HOST["HOST MACHINE"]
+        DEV["Developer Terminal<br/>> dcode / > nemoclaw"]
+
+        subgraph NEMOCLAW["NemoClaw (Orchestration Layer)"]
+            CLI["NemoClaw CLI"]
+            BP["Blueprint Resolver"]
+        end
+
+        subgraph OPENSHELL["OpenShell (Sandbox Layer)"]
+            GW["Gateway"]
+            PE["Policy Engine"]
+            PR["Privacy Router"]
+        end
+    end
+
+    subgraph SANDBOX["SANDBOX CONTAINER"]
+        subgraph AGENT["Agent (OpenClaw/dcode)"]
+            RT["Runtime"]
+            TOOLS["Tools"]
+            MEM["Memory"]
+        end
+    end
+
+    subgraph INFERENCE["MODEL"]
+        PROV["Nemotron / Claude / GPT"]
+    end
+
+    DEV --> CLI --> GW --> SANDBOX
+    AGENT -.->|"inference.local"| PR --> PROV
+
+    style NEMOCLAW fill:#e8f5e9,stroke:#76b900
+    style OPENSHELL fill:#e3f2fd,stroke:#1a5fb4
+    style SANDBOX fill:#fff3e0,stroke:#f57c00
+      </div>
+    <p class="citation">NemoClaw orchestrates → OpenShell sandboxes → Agent executes → Model thinks</p>
+  </div>
+
+  <!-- Diagram 2: Security Layers -->
+  <div class="diagram-container">
+    <h4>2. Five Security Layers (Deny-by-Default)</h4>
+    <div class="mermaid">
+flowchart LR
+    N["1. NETWORK<br/>Egress rules<br/>SSRF protection"]
+    F["2. FILESYSTEM<br/>Landlock LSM<br/>Read-only paths"]
+    P["3. PROCESS<br/>Capability drops<br/>no-new-privileges"]
+    G["4. GATEWAY<br/>Device auth<br/>Loopback binding"]
+    I["5. INFERENCE<br/>Credential isolation<br/>inference.local"]
+
+    N --> F --> P --> G --> I
+
+    style N fill:#e3f2fd,stroke:#1a5fb4
+    style F fill:#e8f5e9,stroke:#76b900
+    style P fill:#fff3e0,stroke:#f57c00
+    style G fill:#f3e5f5,stroke:#7b1fa2
+    style I fill:#fce4ec,stroke:#c2185b
+      </div>
+    <p class="citation">Mnemonic: "No Funny Paths Get In" (Network, Filesystem, Process, Gateway, Inference)</p>
+  </div>
+
+  <!-- Diagram 3: Inference Routing -->
+  <div class="diagram-container">
+    <h4>3. Inference Routing (Credential Isolation)</h4>
+    <div class="mermaid">
+sequenceDiagram
+    participant A as Agent
+    participant I as inference.local
+    participant O as OpenShell
+    participant C as Credential Store
+    participant M as Model
+
+    A->>I: Request (no creds)
+    I->>O: Intercept
+    O->>C: Fetch key
+    C-->>O: API key
+    O->>M: Forward (creds injected)
+    M-->>O: Response
+    O-->>A: Response (creds stripped)
+
+    Note over A,M: Agent NEVER sees API keys
+      </div>
+    <p class="citation">Credentials stay on host, injected at egress, stripped before return</p>
+  </div>
+
+  <!-- Diagram 4: Agent Loop -->
+  <div class="diagram-container">
+    <h4>4. The Agent Loop</h4>
+    <div class="mermaid">
+flowchart LR
+    I["1. INSPECT<br/>Read files"]
+    E["2. EDIT<br/>Modify code"]
+    R["3. RUN<br/>Execute commands"]
+    T["4. TEST<br/>Validate"]
+    S["5. SUMMARIZE<br/>Report"]
+
+    I --> E --> R --> T --> S
+    S -.->|"If more work"| I
+      </div>
+    <p class="citation">The cycle dcode/OpenClaw follows for each task</p>
+  </div>
+
+  <!-- Diagram 5: Three-Layer Stack -->
+  <div class="diagram-container">
+    <h4>5. NemoClaw Blueprint Stack</h4>
+    <div class="mermaid">
+flowchart TB
+    L1["LangChain Deep Agents (dcode)<br/><em>Agent Harness</em>"]
+    L2["NVIDIA Nemotron 3 Ultra<br/><em>Open Model</em>"]
+    L3["NVIDIA OpenShell Runtime<br/><em>Governed Sandbox</em>"]
+
+    L1 --> L2 --> L3
+
+    style L1 fill:#fff3e0,stroke:#f57c00
+    style L2 fill:#f3e5f5,stroke:#7b1fa2
+    style L3 fill:#e3f2fd,stroke:#1a5fb4
+      </div>
+    <p class="citation">"Agent performance improves when model, harness, evals, and runtime are tuned together"</p>
+  </div>
+
+  <!-- Diagram 6: dcode vs Claude Code -->
+  <div class="diagram-container">
+    <h4>6. dcode vs Claude Code Architecture</h4>
+    <div class="mermaid">
+flowchart TB
+    subgraph DCODE["dcode"]
+        D1["Any LLM"]
+        D2["Remote Sandbox"]
+        D3["LangSmith Tracing"]
+        D4["AGENTS.md"]
+    end
+
+    subgraph CLAUDE["Claude Code"]
+        C1["Claude Only"]
+        C2["Local Execution"]
+        C3["No Tracing"]
+        C4["CLAUDE.md"]
+    end
+
+    style DCODE fill:#e8f5e9,stroke:#76b900
+    style CLAUDE fill:#e3f2fd,stroke:#1a5fb4
+      </div>
+    <p class="citation">Key difference: dcode = model-agnostic + remote sandbox; Claude Code = Claude-locked + local</p>
+  </div>
+
+  <!-- Diagram 7: What Lives Where -->
+  <div class="diagram-container">
+    <h4>7. What Lives Where</h4>
+    <div class="mermaid">
+flowchart TB
+    subgraph OUTSIDE["OUTSIDE SANDBOX (Host)"]
+        O1["NemoClaw CLI"]
+        O2["OpenShell Gateway"]
+        O3["Policy Engine"]
+        O4["API Keys"]
+        O5["Blueprint Resolution"]
+    end
+
+    subgraph INSIDE["INSIDE SANDBOX (Container)"]
+        I1["Agent Runtime"]
+        I2["Tools (python, node, git)"]
+        I3["Agent Memory"]
+        I4["/sandbox, /tmp (writable)"]
+        I5["/usr, /lib (read-only)"]
+    end
+      </div>
+    <p class="citation">Credentials and enforcement on host; execution inside sandbox</p>
+  </div>
+
+  <!-- Diagram 8: Policy Decision Flow -->
+  <div class="diagram-container">
+    <h4>8. Network Policy Decision Flow</h4>
+    <div class="mermaid">
+flowchart LR
+    REQ["Request"] --> PE["Policy Engine"]
+    PE --> |"Matches policy"| ALLOW["ALLOW"]
+    PE --> |"Inference"| ROUTE["ROUTE<br/>(inject creds)"]
+    PE --> |"No match"| DENY["DENY<br/>(log it)"]
+
+    style ALLOW fill:#e8f5e9,stroke:#76b900
+    style ROUTE fill:#e3f2fd,stroke:#1a5fb4
+    style DENY fill:#ffebee,stroke:#c62828
+      </div>
+    <p class="citation">Every outbound connection goes through policy engine</p>
+  </div>
+
+  <footer class="lesson-footer">
+    <p>
+      <a href="0001-glossary.html">View Glossary</a> |
+      <a href="../lessons/0001-fundamentals.html">Back to Lesson 1</a> |
+      Last updated: 2026-07-22
+    </p>
+  </footer>
+</body>
+</html>

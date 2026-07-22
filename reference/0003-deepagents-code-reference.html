@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reference: DeepAgents Code Examples</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <style>
+    .code-section {
+      margin: 2rem 0;
+      page-break-inside: avoid;
+    }
+    .code-section h3 {
+      background: #76b900;
+      color: white;
+      padding: 0.5rem 1rem;
+      margin: 0;
+      border-radius: 8px 8px 0 0;
+    }
+    .code-section pre {
+      margin: 0;
+      border-radius: 0 0 8px 8px;
+      border: 1px solid #76b900;
+      border-top: none;
+    }
+    @media print {
+      .code-section {
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>DeepAgents Code Reference</h1>
+  <p class="citation">Quick reference for DeepAgents Python SDK. Print-friendly.</p>
+
+  <!-- Basic Agent Creation -->
+  <div class="code-section">
+    <h3>1. Create Basic Agent</h3>
+    <pre><code>from deepagents import create_deep_agent
+from deepagents.tools import read_file, write_file, execute
+
+agent = create_deep_agent(
+    model="nvidia:nemotron-3-ultra",  # provider:model format
+    tools=[read_file, write_file, execute],
+    system_prompt="You are a coding assistant."
+)
+
+response = agent.invoke("Add unit tests for auth module")</code></pre>
+  </div>
+
+  <!-- Model Providers -->
+  <div class="code-section">
+    <h3>2. Model Providers</h3>
+    <pre><code># NVIDIA
+model="nvidia:nemotron-3-ultra"
+
+# OpenAI
+model="openai:gpt-4o"
+
+# Anthropic
+model="anthropic:claude-sonnet-4-20250514"
+
+# Google
+model="google_genai:gemini-2.5-flash"
+
+# Ollama (local)
+model="ollama:llama3.3:70b"
+
+# OpenRouter
+model="openrouter:meta-llama/llama-3-70b"</code></pre>
+  </div>
+
+  <!-- Middleware -->
+  <div class="code-section">
+    <h3>3. Human Approval Middleware</h3>
+    <pre><code>from deepagents.middleware import HumanApprovalMiddleware
+
+approval = HumanApprovalMiddleware(
+    require_approval_for=["write_file", "execute", "git_push"],
+    auto_approve_patterns=[
+        "read_file:*",
+        "write_file:*.test.py",
+        "execute:pytest *",
+    ],
+    timeout_seconds=300,
+    timeout_action="deny"
+)
+
+agent = create_deep_agent(
+    model="nvidia:nemotron-3-ultra",
+    middleware=[approval]
+)</code></pre>
+  </div>
+
+  <!-- Subagents -->
+  <div class="code-section">
+    <h3>4. Subagent Configuration</h3>
+    <pre><code>from deepagents.subagents import SubagentConfig
+
+agent = create_deep_agent(
+    model="nvidia:nemotron-3-ultra",
+    subagent_configs={
+        "researcher": SubagentConfig(
+            model="nvidia:nemotron-3-ultra",
+            tools=[web_search, read_file],
+            system_prompt="Research and summarize.",
+            max_tokens=2000
+        ),
+        "reviewer": SubagentConfig(
+            model="nvidia:nemotron-3-ultra",
+            tools=[read_file],
+            system_prompt="Review code for issues.",
+            max_tokens=1500
+        )
+    }
+)</code></pre>
+  </div>
+
+  <!-- OpenShell Sandbox -->
+  <div class="code-section">
+    <h3>5. OpenShell Sandbox Integration</h3>
+    <pre><code>from deepagents.sandboxes import OpenShellSandbox
+
+sandbox = OpenShellSandbox(
+    blueprint="nemoclaw/deep-agents-code:latest",
+    policy_tier="balanced",
+    inference_provider="nvidia",
+    mount_project=True,
+    project_path="/sandbox/project"
+)
+
+agent = create_deep_agent(
+    model="nvidia:nemotron-3-ultra",
+    sandbox=sandbox
+)</code></pre>
+  </div>
+
+  <!-- Memory -->
+  <div class="code-section">
+    <h3>6. Memory System</h3>
+    <pre><code>from deepagents.memory import MemoryStore
+
+memory = MemoryStore(agent_name="code")
+
+# Store
+memory.store(
+    key="project_context",
+    value="FastAPI with SQLAlchemy",
+    metadata={"type": "project_info"}
+)
+
+# Retrieve
+relevant = memory.retrieve(
+    query="database setup",
+    top_k=5
+)</code></pre>
+  </div>
+
+  <!-- Config File -->
+  <div class="code-section">
+    <h3>7. config.toml Structure</h3>
+    <pre><code># ~/.deepagents/config.toml
+
+[default]
+model = "nvidia:nemotron-3-ultra"
+sandbox_provider = "openshell"
+
+[memory]
+backend = "sqlite"
+compaction_threshold = 50000
+retrieval_top_k = 10
+
+[approval]
+require_for = ["write_file", "execute"]
+auto_approve_reads = true
+timeout_seconds = 300
+
+[tracing]
+langsmith_project = "my-agent"
+log_level = "INFO"
+
+[sandbox.openshell]
+blueprint = "nemoclaw/deep-agents-code:latest"
+policy_tier = "balanced"</code></pre>
+  </div>
+
+  <!-- AGENTS.md -->
+  <div class="code-section">
+    <h3>8. AGENTS.md Template</h3>
+    <pre><code># ~/.deepagents/code/AGENTS.md
+
+## Coding Standards
+- Use type hints
+- pytest for testing
+- structlog for logging
+
+## Project Patterns
+- FastAPI for APIs
+- SQLAlchemy for ORM
+- Alembic for migrations
+
+## Avoid
+- Global mutable state
+- Bare except clauses
+- print() for logging</code></pre>
+  </div>
+
+  <!-- Directory Structure -->
+  <div class="code-section">
+    <h3>9. Directory Structure</h3>
+    <pre><code>~/.deepagents/
+├── config.toml              # Global config
+├── .state/
+│   ├── sessions.db          # SQLite memory
+│   └── history.jsonl        # Command history
+└── code/                    # Per-agent
+    ├── AGENTS.md            # Instructions
+    ├── skills/              # Custom skills
+    └── agents/              # Subagent defs
+
+{project}/.deepagents/
+├── AGENTS.md                # Project instructions
+├── skills/                  # Project skills
+└── agents/                  # Project subagents</code></pre>
+  </div>
+
+  <!-- Blueprint Comparison -->
+  <div class="code-section">
+    <h3>10. Blueprint: OpenClaw vs DeepAgents</h3>
+    <pre><code># OpenClaw Blueprint
+spec:
+  agent:
+    type: openclaw
+    config:
+      model: nvidia/nemotron-3-ultra
+
+# DeepAgents Blueprint
+spec:
+  agent:
+    type: deepagents
+    config:
+      model: nvidia/nemotron-3-ultra
+      memory:
+        backend: sqlite
+        compaction: true
+      skills_path: /sandbox/.deepagents/skills</code></pre>
+  </div>
+
+  <footer class="lesson-footer">
+    <p>
+      <a href="0001-glossary.html">View Glossary</a> |
+      <a href="../lessons/0005-deepagents-technical-deep-dive.html">Back to Lesson 5</a> |
+      Last updated: 2026-07-22
+    </p>
+  </footer>
+</body>
+</html>

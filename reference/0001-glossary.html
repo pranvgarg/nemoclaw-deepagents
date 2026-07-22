@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Glossary: NemoClaw Ecosystem</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <style>
+    .glossary-term {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 1rem;
+      padding: 1rem 0;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .glossary-term:last-child {
+      border-bottom: none;
+    }
+    .term-name {
+      font-weight: bold;
+      color: var(--accent-color);
+      font-family: 'Gill Sans', sans-serif;
+    }
+    .term-category {
+      display: inline-block;
+      font-size: 0.7rem;
+      padding: 0.15rem 0.5rem;
+      background: var(--code-bg);
+      border-radius: 3px;
+      margin-left: 0.5rem;
+      color: #666;
+      text-transform: uppercase;
+    }
+    .term-definition {
+      line-height: 1.6;
+    }
+    .term-source {
+      font-size: 0.8rem;
+      color: #888;
+      margin-top: 0.25rem;
+    }
+    @media print {
+      .glossary-term {
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>Glossary: NemoClaw Ecosystem</h1>
+  <p class="citation">Reference document for the NemoClaw teaching workspace. Print-friendly.</p>
+
+  <h2>Core Components</h2>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">NemoClaw</span>
+      <span class="term-category">Orchestration</span>
+    </div>
+    <div class="term-definition">
+      NVIDIA's open-source reference stack for running sandboxed AI agents safely with a single command. Provides CLI tooling for agent onboarding, lifecycle management, versioned blueprint resolution, and digest verification. Sits above OpenShell in the architecture.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/home</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">OpenShell</span>
+      <span class="term-category">Runtime</span>
+    </div>
+    <div class="term-definition">
+      The safe, private runtime for autonomous AI agents. NVIDIA's sandbox technology that <strong>defines and enforces</strong> the execution environment. Handles sandbox lifecycle, network/filesystem/process policy enforcement, and inference routing. Uses Landlock LSM for kernel-level enforcement on Linux 5.13+. <em>OpenShell is the sandbox itself.</em>
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">OpenClaw</span>
+      <span class="term-category">Agent</span>
+    </div>
+    <div class="term-definition">
+      The assistant runtime: tools, memory, and behavior <strong>inside the container</strong>. The default agent that NemoClaw installs. OpenClaw handles what runs inside the sandbox but does not define the sandbox itself. <em>OpenClaw is the agent; OpenShell is the sandbox.</em>
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Blueprint</span>
+      <span class="term-category">Configuration</span>
+    </div>
+    <div class="term-definition">
+      A versioned YAML package containing: (1) sandbox image definition (Dockerfile), (2) policy configuration, (3) inference profile, (4) supporting assets. Blueprints are digest-verified via SHA-256, immutable once published, and reproducible.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/about/how-it-works.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">DeepAgents</span>
+      <span class="term-category">Framework</span>
+    </div>
+    <div class="term-definition">
+      LangChain's harness layer for long-running agents. Provides planning (via write_todos), tool orchestration, memory management, and task execution. Complementary to LangGraph: LangGraph = low-level control; DeepAgents = complex extended tasks.
+      <div class="term-source">Source: langchain.com/blog/langchain-and-nvidia-launch-the-nemoclaw-deep-agents-blueprint</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">dcode</span>
+      <span class="term-category">CLI</span>
+    </div>
+    <div class="term-definition">
+      CLI for DeepAgents Code. An open-source terminal coding agent that works with any LLM (provider:model format), features persistent memory, customizable skills via AGENTS.md, and human-in-the-loop approval. Uses the "sandbox as tool" pattern.
+      <div class="term-source">Source: docs.langchain.com/oss/python/deepagents/code/overview</div>
+    </div>
+  </div>
+
+  <h2>Architecture Components</h2>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Gateway</span>
+      <span class="term-category">Security</span>
+    </div>
+    <div class="term-definition">
+      Control-plane API coordinating sandbox lifecycle, acting as authentication boundary. Binds to 127.0.0.1 (loopback) by default with device authentication enabled.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Policy Engine</span>
+      <span class="term-category">Security</span>
+    </div>
+    <div class="term-definition">
+      Enforces filesystem, network, and process constraints from application to kernel level. Every outbound connection passes through it: ALLOW (matches policy), ROUTE (inference), or DENY (blocked + logged).
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Privacy Router</span>
+      <span class="term-category">Security</span>
+    </div>
+    <div class="term-definition">
+      Privacy-aware LLM routing that keeps sensitive context on sandbox compute while forwarding inference requests to managed endpoints. Provider credentials stay on host.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/inference/about-inference-routing.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">inference.local</span>
+      <span class="term-category">Endpoint</span>
+    </div>
+    <div class="term-definition">
+      Virtual endpoint that agents call for model inference. OpenShell intercepts these requests on the host, injects credentials, and forwards to the configured provider. Agent never sees raw API keys.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/inference/about-inference-routing.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Landlock LSM</span>
+      <span class="term-category">Security</span>
+    </div>
+    <div class="term-definition">
+      Linux Security Module (kernel 5.13+) that enforces filesystem access controls at kernel level, making restrictions impossible to bypass from userspace. Makes system paths read-only and controls writable paths (/sandbox, /tmp only).
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Namespaces</span>
+      <span class="term-category">Kernel</span>
+    </div>
+    <div class="term-definition">
+      Linux kernel feature that isolates system resources (PID, network, mount, user, etc.) for containers. Each namespace type provides isolation for a specific resource class, enabling containers to have their own view of the system.
+      <div class="term-source">Source: Linux kernel documentation</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Cgroups</span>
+      <span class="term-category">Kernel</span>
+    </div>
+    <div class="term-definition">
+      Linux kernel feature that limits and isolates resource usage (CPU, memory, I/O) for processes. Control groups organize processes hierarchically and apply resource constraints to each group.
+      <div class="term-source">Source: Linux kernel documentation</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Seccomp-bpf</span>
+      <span class="term-category">Security</span>
+    </div>
+    <div class="term-definition">
+      Secure computing mode with BPF filters that restricts which system calls a process can make. Allows fine-grained filtering of syscalls based on arguments, enabling sandboxes to block dangerous operations at the kernel level.
+      <div class="term-source">Source: Linux kernel documentation</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">eBPF</span>
+      <span class="term-category">Kernel</span>
+    </div>
+    <div class="term-definition">
+      Extended Berkeley Packet Filter, used for network traffic interception and filtering at kernel level. Enables programmable packet processing, observability, and security enforcement without kernel module compilation.
+      <div class="term-source">Source: Linux kernel documentation</div>
+    </div>
+  </div>
+
+  <h2>Security Terms</h2>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Deny-by-Default</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      Security model where all actions are blocked unless explicitly allowed. NemoClaw implements this across five layers: Network, Filesystem, Process, Gateway Authentication, and Inference.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/security/best-practices.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Policy Tiers</span>
+      <span class="term-category">Configuration</span>
+    </div>
+    <div class="term-definition">
+      Three preset security levels: <strong>Restricted</strong> (baseline only), <strong>Balanced</strong> (default, includes dev tooling), <strong>Open</strong> (broad third-party access). Each tier configures network egress rules.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Credential Isolation</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      Architecture where provider API keys stay on the host and are injected at egress via resolver placeholders. The sandbox agent never receives raw credentials.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/inference/about-inference-routing.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Blast Radius</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      The scope of damage when something goes wrong; sandbox isolation limits blast radius. A well-designed sandbox ensures that agent failures, exploits, or misbehavior cannot affect the host system or other sandboxes.
+      <div class="term-source">Source: Security architecture best practices</div>
+    </div>
+  </div>
+
+  <h2>Agent Concepts</h2>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Harness</span>
+      <span class="term-category">Architecture</span>
+    </div>
+    <div class="term-definition">
+      The scaffolding around a model: system prompts, tool descriptions, and middleware around model/tool calls. Distinct from model weights. "Tuning the harness, not the model" means adapting scaffolding without changing weights.
+      <div class="term-source">Source: langchain.com/blog/tuning-the-harness-not-the-model-a-nemotron-3-ultra-playbook</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Sandbox-as-Tool</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      Architecture where the agent loop runs locally (LLM calls, memory, tool dispatch) but tool invocations (read_file, write_file, execute) target a remote sandbox rather than the local filesystem.
+      <div class="term-source">Source: docs.langchain.com/oss/python/deepagents/code/remote-sandboxes</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Agent Loop</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      The execution cycle: Inspect (read files) → Edit (modify code) → Run commands (shell) → Test (validate) → Summarize (report). Orchestrated by planning via write_todos tool.
+      <div class="term-source">Source: docs.langchain.com/oss/python/deepagents/quickstart</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Orchestrator Pattern</span>
+      <span class="term-category">Architecture</span>
+    </div>
+    <div class="term-definition">
+      Multi-agent architecture where a central coordinator delegates tasks to specialized agents. The orchestrator handles task decomposition, agent selection, result aggregation, and error handling while sub-agents focus on specific capabilities.
+      <div class="term-source">Source: Multi-agent system design patterns</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">AGENTS.md</span>
+      <span class="term-category">Configuration</span>
+    </div>
+    <div class="term-definition">
+      Configuration file for dcode containing user or project customizations to agent instructions. Located at ~/.deepagents/{agent}/AGENTS.md (user) or {project}/.deepagents/AGENTS.md (project).
+      <div class="term-source">Source: docs.langchain.com/oss/python/deepagents/code/configuration</div>
+    </div>
+  </div>
+
+  <h2>Comparison Terms</h2>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Claude Code</span>
+      <span class="term-category">Tool</span>
+    </div>
+    <div class="term-definition">
+      Anthropic's official CLI for Claude. Terminal-based coding agent locked to Claude models. Uses CLAUDE.md for instructions, local execution, and permission-based approval system. Similar to dcode but model-locked.
+      <div class="term-source">Source: docs.anthropic.com/en/docs/claude-code</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Nemotron 3 Ultra</span>
+      <span class="term-category">Model</span>
+    </div>
+    <div class="term-definition">
+      NVIDIA's LLM used in the NemoClaw blueprint. Achieved 0.86 aggregate score at $4.48 cost (10x cheaper than alternatives). Open model that teams can tune, run, and optimize themselves.
+      <div class="term-source">Source: langchain.com/blog/langchain-and-nvidia-launch-the-nemoclaw-deep-agents-blueprint</div>
+    </div>
+  </div>
+
+  <footer class="lesson-footer">
+    <p>Last updated: 2026-07-22 | <a href="../lessons/0001-fundamentals.html">Back to Lesson 1</a></p>
+  </footer>
+</body>
+</html>
