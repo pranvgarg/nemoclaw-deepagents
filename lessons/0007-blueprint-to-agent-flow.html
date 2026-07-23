@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 7: Blueprint to OpenShell Flow</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+<h1>Lesson 7: Blueprint to OpenShell Flow</h1>
+
+<p>This lesson provides a comprehensive deep dive into the journey from a Blueprint YAML file to a fully running, secured AI agent. We'll explore the onboarding process, SHA-256 verification, resource creation, and agent startup sequence.</p>
+
+<h2>1. Blueprint Structure</h2>
+
+<h3>1.1 What is a Blueprint?</h3>
+
+<p>A <strong>Blueprint</strong> is a versioned YAML package that defines everything needed to create and run a sandboxed AI agent. It bundles the sandbox image specification, security policies, inference configuration, and supporting assets into a single, immutable artifact.</p>
+
+<p>The key principle behind blueprints is <strong>supply chain safety</strong>: all artifacts are immutable, versioned, and digest-verified before execution. This ensures reproducible deployments and prevents tampering.</p>
+
+<div class="diagram-container">
+<h4>Blueprint Package Structure</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Blueprint Package"
+        A[Blueprint YAML]
+        B[Sandbox Image Spec]
+        C[Security Policy]
+        D[Inference Profile]
+        E[Supporting Assets]
+    end
+
+    A --> B
+    A --> C
+    A --> D
+    A --> E
+
+    F[SHA-256 Digest] -.->|Verifies| A
+
+    style A fill:#0066ff,stroke:#333,stroke-width:2px
+    style F fill:#ff9900,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<h3>1.2 Complete YAML Schema</h3>
+
+<p>The blueprint YAML follows a structured schema with these key sections:</p>
+
+<pre><code class="language-yaml"># Blueprint YAML Schema (Annotated)
+apiVersion: nemoclaw/v1
+kind: Blueprint
+metadata:
+  name: my-agent-blueprint           # Unique identifier
+  version: 1.2.0                     # Semantic version
+  description: "Production agent"    # Human-readable description
+  digest: sha256:abc123...           # Cryptographic hash of contents
+
+spec:
+  # Agent selection - which agent framework to use
+  agent:
+    type: openclaw                   # openclaw | hermes | langchain-deepagents-code
+    version: "2.1.0"                 # Agent framework version
+
+  # Container image specification
+  sandbox:
+    image: ghcr.io/nvidia/nemoclaw-sandbox:latest
+    pullPolicy: IfNotPresent
+    resources:
+      limits:
+        memory: "8Gi"
+        cpu: "4"
+      requests:
+        memory: "4Gi"
+        cpu: "2"
+
+  # Inference provider configuration
+  inference:
+    provider: build                  # build | openrouter | openai | anthropic | etc.
+    model: nemotron-4-340b-instruct  # Model identifier
+    endpoint: inference.local        # Routed through gateway
+    parameters:
+      temperature: 0.7
+      max_tokens: 4096
+
+  # Network security policy
+  network:
+    tier: balanced                   # balanced | restricted | open
+    endpoints:
+      - host: "api.github.com"
+        port: 443
+        protocol: rest
+        methods: [GET, POST]
+        paths: ["/repos/**", "/users/**"]
+      - host: "*.pypi.org"
+        port: 443
+        protocol: none              # L4 only - no inspection
+
+  # Filesystem layout (locked at creation)
+  filesystem:
+    writable:
+      - /sandbox                     # Agent working directory
+      - /tmp                         # Temporary files
+    readonly:
+      - /usr                         # System binaries
+      - /lib                         # Shared libraries
+      - /app                         # Application code
+
+  # Process security (locked at creation)
+  process:
+    user: sandbox
+    capabilities_drop:
+      - cap_sys_admin
+      - cap_sys_ptrace
+      - cap_net_raw
+
+  # Web search configuration (optional)
+  webSearch:
+    provider: brave                  # brave | tavily | none
+
+  # Messaging channels (optional)
+  messaging:
+    channels:
+      - type: slack
+        allowedUsers: ["U12345"]
+      - type: telegram
+        allowedIds: ["123456789"]</code></pre>
+
+<h3>1.3 Blueprint Field Reference</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Field</th>
+      <th>Purpose</th>
+      <th>Mutable at Runtime?</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>spec.agent</code></td>
+      <td>Agent framework type and version</td>
+      <td>No - requires rebuild</td>
+    </tr>
+    <tr>
+      <td><code>spec.sandbox</code></td>
+      <td>Container image specification</td>
+      <td>No - requires rebuild</td>
+    </tr>
+    <tr>
+      <td><code>spec.inference</code></td>
+      <td>Provider and model configuration</td>
+      <td>Yes - hot-reloadable</td>
+    </tr>
+    <tr>
+      <td><code>spec.network</code></td>
+      <td>Egress filtering rules</td>
+      <td>Yes - hot-reloadable</td>
+    </tr>
+    <tr>
+      <td><code>spec.filesystem</code></td>
+      <td>Landlock path restrictions</td>
+      <td>No - locked at creation</td>
+    </tr>
+    <tr>
+      <td><code>spec.process</code></td>
+      <td>Capabilities and syscall filters</td>
+      <td>No - locked at creation</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>1.4 Example Blueprints Comparison</h3>
+
+<p>Different agent frameworks have different default configurations:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Feature</th>
+      <th>OpenClaw</th>
+      <th>DeepAgents</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Agent Type</strong></td>
+      <td><code>openclaw</code></td>
+      <td><code>langchain-deepagents-code</code></td>
+    </tr>
+    <tr>
+      <td><strong>Default Model</strong></td>
+      <td>Nemotron / Claude</td>
+      <td>Claude / GPT-4</td>
+    </tr>
+    <tr>
+      <td><strong>Network Tier</strong></td>
+      <td>Balanced</td>
+      <td>Balanced</td>
+    </tr>
+    <tr>
+      <td><strong>Web Search</strong></td>
+      <td>Optional (Brave/Tavily)</td>
+      <td>Built-in tool support</td>
+    </tr>
+    <tr>
+      <td><strong>Primary Use Case</strong></td>
+      <td>General-purpose coding</td>
+      <td>LangChain/LangGraph workflows</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/how-it-works.md">NemoClaw How It Works Documentation</a></p>
+
+<h2>2. The Onboarding Flow</h2>
+
+<h3>2.1 What Happens When You Run <code>nemoclaw onboard</code></h3>
+
+<p>The <code>nemoclaw onboard</code> command initiates a multi-step orchestration process that transforms a blueprint into a running, secured agent environment. This process involves resolution, verification, resource creation, and startup.</p>
+
+<div class="diagram-container">
+<h4>Onboarding Process Flow</h4>
+<div class="mermaid">
+flowchart TD
+    A[nemoclaw onboard] --> B{Preflight Checks}
+    B -->|Pass| C[Blueprint Resolution]
+    B -->|Fail| X[Error: Missing Dependencies]
+
+    C --> D[Version Compatibility Check]
+    D --> E[SHA-256 Digest Verification]
+    E -->|Valid| F[Resource Determination]
+    E -->|Invalid| Y[Error: Tampered Blueprint]
+
+    F --> G[Gateway Setup]
+    G --> H[Provider Registration]
+    H --> I[Sandbox Image Build]
+    I --> J[Policy Activation]
+    J --> K[Readiness Verification]
+    K --> L[Agent Startup]
+    L --> M[Ready Summary]
+
+    style E fill:#ff9900,stroke:#333,stroke-width:2px
+    style I fill:#0066ff,stroke:#333,stroke-width:2px
+    style L fill:#00aa00,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<h3>2.2 Step-by-Step CLI Commands</h3>
+
+<p>The onboarding wizard guides you through each step:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Command</th>
+      <th>Purpose</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>nemoclaw onboard</code></td>
+      <td>Start interactive onboarding wizard</td>
+    </tr>
+    <tr>
+      <td><code>nemoclaw onboard --resume</code></td>
+      <td>Resume an interrupted onboarding session</td>
+    </tr>
+    <tr>
+      <td><code>nemoclaw onboard --fresh</code></td>
+      <td>Discard existing state and start fresh</td>
+    </tr>
+    <tr>
+      <td><code>nemoclaw &lt;sandbox&gt; status</code></td>
+      <td>Check sandbox state after onboarding</td>
+    </tr>
+    <tr>
+      <td><code>nemoclaw &lt;sandbox&gt; connect</code></td>
+      <td>Connect to sandbox terminal</td>
+    </tr>
+    <tr>
+      <td><code>nemoclaw &lt;sandbox&gt; logs --follow</code></td>
+      <td>Stream sandbox logs</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>2.3 Detailed Onboarding Process Flow</h3>
+
+<p>The complete onboarding process consists of 13 discrete steps:</p>
+
+<pre><code class="language-text">Step 1:  Preflight checks (Docker, platform, GPU, memory, disk)
+           |
+Step 2:  Start/reuse OpenShell gateway
+           |
+Step 3:  Select inference provider and model
+           |
+Step 4:  Collect credentials (via secure helper)
+           |
+Step 5:  Enter sandbox name
+           |
+Step 6:  Review configuration summary
+           |
+Step 7:  Register provider with OpenShell
+           |
+Step 8:  Prompt for web search (Brave/Tavily)
+           |
+Step 9:  Prompt for messaging channels (Telegram/Discord/Slack)
+           |
+Step 10: Build sandbox image (5-15 minutes typical)
+           |
+Step 11: Apply network policy tier (Balanced/Restricted/Open)
+           |
+Step 12: Verify readiness (gateway, dashboard, inference.local route)
+           |
+Step 13: Display ready summary with dashboard URL</code></pre>
+
+<h3>2.4 Non-Interactive Onboarding</h3>
+
+<p>For CI/CD pipelines or automated deployments, use environment variables:</p>
+
+<pre><code class="language-bash"># Non-interactive onboarding example
+curl -fsSL https://www.nvidia.com/nemoclaw.sh | \
+  NEMOCLAW_NON_INTERACTIVE=1 \
+  NEMOCLAW_ACCEPT_THIRD_PARTY_SOFTWARE=1 \
+  NEMOCLAW_AGENT=openclaw \
+  NEMOCLAW_PROVIDER=build \
+  NVIDIA_INFERENCE_API_KEY=nvapi-xxxxx \
+  NEMOCLAW_SANDBOX_NAME=my-agent \
+  bash</code></pre>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md">NemoClaw Quickstart Guide</a></p>
+
+<h2>3. SHA-256 Verification</h2>
+
+<h3>3.1 How Digest Verification Works</h3>
+
+<p>Every blueprint includes a SHA-256 cryptographic hash that ensures integrity. Before any resources are created, NemoClaw verifies that the blueprint contents match the expected digest.</p>
+
+<div class="diagram-container">
+<h4>Digest Verification Sequence</h4>
+<div class="mermaid">
+sequenceDiagram
+    participant CLI as NemoClaw CLI
+    participant Resolver as Blueprint Resolver
+    participant Registry as Blueprint Registry
+    participant Verifier as Digest Verifier
+    participant Runner as Blueprint Runner
+
+    CLI->>Resolver: nemoclaw onboard --blueprint my-agent
+    Resolver->>Registry: Fetch blueprint package
+    Registry-->>Resolver: Blueprint + Manifest
+
+    Resolver->>Verifier: Verify digest
+    Verifier->>Verifier: Compute SHA-256 of contents
+
+    alt Digest Matches
+        Verifier-->>Resolver: Verification passed
+        Resolver->>Runner: Execute blueprint
+        Runner-->>CLI: Begin resource creation
+    else Digest Mismatch
+        Verifier-->>Resolver: VERIFICATION FAILED
+        Resolver-->>CLI: Error: Blueprint tampered
+        Note over CLI: Process halts - no resources created
+    end
+</div>
+</div>
+
+<h3>3.2 Why Immutability Matters</h3>
+
+<p>Blueprint immutability provides critical security guarantees:</p>
+
+<ul>
+  <li><strong>Reproducibility</strong> - Running setup again recreates the exact same sandbox from the same blueprint and policy definitions</li>
+  <li><strong>Supply Chain Security</strong> - Prevents man-in-the-middle attacks where blueprints could be modified in transit</li>
+  <li><strong>Auditability</strong> - The digest serves as a permanent record of exactly what was deployed</li>
+  <li><strong>Rollback Confidence</strong> - You can always return to a known-good configuration</li>
+</ul>
+
+<pre><code class="language-yaml"># Blueprint manifest with digest
+metadata:
+  name: production-agent
+  version: 2.1.0
+  digest: sha256:1a42bbe8dbc9003cb79d4e641b53760571aacd85293671aee97c09c0746fef33</code></pre>
+
+<h3>3.3 What Happens If Verification Fails</h3>
+
+<p>When digest verification fails, NemoClaw takes these protective actions:</p>
+
+<ol>
+  <li><strong>Immediate Halt</strong> - No resources are created or modified</li>
+  <li><strong>Error Report</strong> - Clear message indicating tampering detected</li>
+  <li><strong>Audit Log</strong> - Failed verification attempt is logged</li>
+  <li><strong>No Fallback</strong> - Unlike some systems, there is no "proceed anyway" option</li>
+</ol>
+
+<pre><code class="language-bash"># Example verification failure
+$ nemoclaw onboard --blueprint compromised-agent
+
+ERROR: Blueprint verification failed
+  Expected digest: sha256:1a42bbe8dbc9003cb79d4...
+  Computed digest: sha256:9f8e7d6c5b4a3219087f...
+
+The blueprint has been modified since it was signed.
+This could indicate:
+  - Corruption during download
+  - Unauthorized modification
+  - Man-in-the-middle attack
+
+No resources have been created. Please verify the blueprint source.</code></pre>
+
+<h3>3.4 Secure Credential Helper Verification</h3>
+
+<p>Even the credential helper scripts are digest-verified:</p>
+
+<pre><code class="language-text">Helper: scripts/local-credential-helper.mts
+  SHA-256: 1a42bbe8dbc9003cb79d4e641b53760571aacd85293671aee97c09c0746fef33
+
+Form: docs/resources/local-credential-form.html
+  SHA-256: 5512a256e0ad7c63a26ab82cf4f5924e98652097172ab8a5dc9d9358dd4f6ae8</code></pre>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/how-it-works.md">NemoClaw How It Works Documentation</a></p>
+
+<h2>4. Resource Creation</h2>
+
+<p>After blueprint verification passes, the runner determines which OpenShell resources to create or update. This involves four key components: Gateway, Provider, Sandbox, and Policy.</p>
+
+<h3>4.1 Gateway Setup</h3>
+
+<p>The OpenShell Gateway is the central orchestration component that owns sandbox lifecycle, networking, policy enforcement, and inference routing.</p>
+
+<div class="diagram-container">
+<h4>OpenShell Gateway Architecture</h4>
+<div class="mermaid">
+graph TB
+    subgraph "OpenShell Gateway"
+        A[Lifecycle Manager]
+        B[Network Proxy]
+        C[Policy Engine]
+        D[Inference Router]
+    end
+
+    E[Sandbox 1] --> B
+    F[Sandbox 2] --> B
+    G[Sandbox N] --> B
+
+    B --> C
+    C -->|Allow| H[External APIs]
+    C -->|Route| D
+    D --> I[inference.local]
+    I --> J[Managed LLM Provider]
+
+    style B fill:#0066ff,stroke:#333,stroke-width:2px
+    style C fill:#ff9900,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<p><strong>Gateway Responsibilities:</strong></p>
+<ul>
+  <li>Sandbox creation, destruction, and health monitoring</li>
+  <li>All egress traffic interception and inspection</li>
+  <li>Policy rule evaluation and enforcement</li>
+  <li>Inference request routing via <code>inference.local</code></li>
+  <li>Credential injection for managed providers</li>
+</ul>
+
+<pre><code class="language-bash"># Gateway is started/reused during onboarding
+# Check gateway status
+openshell gateway status
+
+# Gateway serves all sandboxes on the host
+openshell gateway list-sandboxes</code></pre>
+
+<h3>4.2 Provider Configuration</h3>
+
+<p>During onboarding, NemoClaw validates and registers the selected inference provider:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Provider</th>
+      <th>NEMOCLAW_PROVIDER Value</th>
+      <th>Credential Variable</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>NVIDIA Endpoints</td>
+      <td><code>build</code></td>
+      <td><code>NVIDIA_INFERENCE_API_KEY</code></td>
+    </tr>
+    <tr>
+      <td>OpenRouter</td>
+      <td><code>openrouter</code></td>
+      <td><code>OPENROUTER_API_KEY</code></td>
+    </tr>
+    <tr>
+      <td>OpenAI</td>
+      <td><code>openai</code></td>
+      <td><code>OPENAI_API_KEY</code></td>
+    </tr>
+    <tr>
+      <td>Anthropic</td>
+      <td><code>anthropic</code></td>
+      <td><code>ANTHROPIC_API_KEY</code></td>
+    </tr>
+    <tr>
+      <td>Google Gemini</td>
+      <td><code>gemini</code></td>
+      <td><code>GEMINI_API_KEY</code></td>
+    </tr>
+    <tr>
+      <td>Local Ollama</td>
+      <td><code>ollama</code></td>
+      <td>None required</td>
+    </tr>
+    <tr>
+      <td>Custom Compatible</td>
+      <td><code>custom</code></td>
+      <td><code>COMPATIBLE_API_KEY</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The provider configuration process:</p>
+<ol>
+  <li>Validate credentials via test API call</li>
+  <li>Register provider route with OpenShell gateway</li>
+  <li>Bake matching model reference into sandbox image</li>
+  <li>Configure <code>inference.local</code> routing</li>
+</ol>
+
+<h3>4.3 Sandbox Provisioning</h3>
+
+<p>The sandbox image is built with all security configurations baked in:</p>
+
+<pre><code class="language-bash"># Sandbox build process (5-15 minutes typical)
+# 1. Pull base image
+# 2. Install agent framework
+# 3. Configure inference endpoint
+# 4. Apply filesystem layout
+# 5. Set process constraints
+# 6. Remove dangerous tools (gcc, make, netcat)
+# 7. Lock PATH
+
+# Resulting sandbox has:
+#   - Writable: /sandbox, /tmp
+#   - Read-only: /usr, /lib, /app, /etc
+#   - Landlock LSM enforcement
+#   - Dropped capabilities
+#   - Seccomp-BPF filtering</code></pre>
+
+<p>Filesystem protections are <strong>locked at sandbox creation</strong> and cannot be modified at runtime:</p>
+
+<ul>
+  <li>System paths (<code>/usr</code>, <code>/lib</code>, <code>/etc</code>) restricted to read-only</li>
+  <li>Only <code>/sandbox</code> and <code>/tmp</code> are writable</li>
+  <li>Compiler toolchains removed from runtime image</li>
+</ul>
+
+<h3>4.4 Policy Activation</h3>
+
+<p>Network policies are applied during onboarding but can be modified at runtime:</p>
+
+<pre><code class="language-bash"># Three network policy tiers available
+Balanced   - Common dev presets (npm, PyPI, Hugging Face, Homebrew) + web search
+Restricted - Minimal network access
+Open       - Broader access (not recommended for production)</code></pre>
+
+<p>Policy configuration is hot-reloadable:</p>
+
+<pre><code class="language-bash"># View current policy
+openshell policy get my-sandbox
+
+# Update policy at runtime
+openshell policy set my-sandbox --tier restricted
+
+# Add specific endpoint
+openshell policy add my-sandbox --host api.example.com --port 443</code></pre>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md">NemoClaw Quickstart Guide</a></p>
+
+<h2>5. Agent Startup</h2>
+
+<h3>5.1 How the Agent is Installed</h3>
+
+<p>The agent framework is installed into the sandbox image during the build phase. The specific installation depends on the agent type:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Agent Type</th>
+      <th>Installation Method</th>
+      <th>Entry Point</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>OpenClaw</td>
+      <td>Pre-built in base image</td>
+      <td><code>/app/openclaw/main.py</code></td>
+    </tr>
+    <tr>
+      <td>Hermes</td>
+      <td>Pre-built in base image</td>
+      <td><code>/app/hermes/agent.py</code></td>
+    </tr>
+    <tr>
+      <td>LangChain DeepAgents</td>
+      <td>pip install during build</td>
+      <td><code>/app/deepagents/run.py</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>5.2 Initial Configuration</h3>
+
+<p>When the sandbox container starts, the following initialization sequence occurs:</p>
+
+<div class="diagram-container">
+<h4>Agent Initialization Sequence</h4>
+<div class="mermaid">
+sequenceDiagram
+    participant Container as Sandbox Container
+    participant Entrypoint as Entrypoint Script
+    participant Security as Security Layer
+    participant Agent as AI Agent
+    participant Gateway as OpenShell Gateway
+
+    Container->>Entrypoint: Container starts
+    Entrypoint->>Security: Enter namespaces (pid, net, mnt, user)
+    Security->>Security: Drop capabilities (15+)
+    Security->>Security: Apply Landlock filesystem rules
+    Security->>Security: Enable seccomp-BPF filtering
+    Security->>Security: Set no_new_privs flag
+
+    Security->>Agent: Launch agent process as 'sandbox' user
+    Agent->>Agent: Load blueprint configuration
+    Agent->>Agent: Register NemoClaw plugin
+
+    Agent->>Gateway: Register with gateway
+    Gateway-->>Agent: Confirm registration
+
+    Agent->>Gateway: Test inference.local route
+    Gateway->>Gateway: Route to managed provider
+    Gateway-->>Agent: Inference OK
+
+    Agent-->>Container: Ready for interaction
+</div>
+</div>
+
+<h3>5.3 First Run Behavior</h3>
+
+<p>On first run, the NemoClaw plugin performs these registration steps:</p>
+
+<ol>
+  <li><strong>Managed Provider Metadata</strong> - Registers available inference providers and models</li>
+  <li><strong>Slash Command Registration</strong> - Enables <code>/nemoclaw</code> commands in the agent</li>
+  <li><strong>Runtime Context Hooks</strong> - Injects system guidance as context</li>
+  <li><strong>Gateway Communication</strong> - Establishes connection via <code>inference.local</code></li>
+</ol>
+
+<pre><code class="language-bash"># After startup, verify agent is ready
+nemoclaw my-sandbox status
+
+# Expected output:
+Sandbox: my-sandbox
+Status: Ready
+Model: claude-sonnet-4-20250514
+Provider: anthropic-managed
+Gateway: Connected
+Dashboard: http://127.0.0.1:18789/sandbox/my-sandbox
+
+# Connect to agent terminal
+nemoclaw my-sandbox connect</code></pre>
+
+<h3>5.4 Protection Layers Applied at Startup</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Layer</th>
+      <th>Lock Timing</th>
+      <th>Behavior</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Network</strong></td>
+      <td>Hot-reloadable</td>
+      <td>Blocks unauthorized outbound connections</td>
+    </tr>
+    <tr>
+      <td><strong>Filesystem</strong></td>
+      <td>Sandbox creation</td>
+      <td>Enforces read-only system paths via Landlock</td>
+    </tr>
+    <tr>
+      <td><strong>Process</strong></td>
+      <td>Sandbox creation</td>
+      <td>Blocks privilege escalation via capabilities/seccomp</td>
+    </tr>
+    <tr>
+      <td><strong>Inference</strong></td>
+      <td>Hot-reloadable</td>
+      <td>Routes all LLM calls through controlled backends</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>5.5 Inference Routing via inference.local</h3>
+
+<p>All agent requests to LLM providers are routed through the gateway's <code>inference.local</code> endpoint:</p>
+
+<pre><code class="language-bash"># Inside sandbox, agent makes request to:
+https://inference.local/v1/chat/completions
+
+# Gateway intercepts and:
+# 1. Validates request against inference policy
+# 2. Injects managed credentials
+# 3. Routes to actual provider (Anthropic, OpenAI, etc.)
+# 4. Returns response to agent</code></pre>
+
+<p>This provides:</p>
+<ul>
+  <li><strong>Credential isolation</strong> - Agent never sees actual API keys</li>
+  <li><strong>Model enforcement</strong> - Can restrict to specific models</li>
+  <li><strong>Usage tracking</strong> - All inference calls are logged</li>
+  <li><strong>Provider switching</strong> - Change providers without agent modification</li>
+</ul>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/how-it-works.md">NemoClaw How It Works Documentation</a></p>
+
+<h2>6. Complete Flow Diagram</h2>
+
+<p>Here's the end-to-end journey from blueprint to running agent:</p>
+
+<div class="diagram-container">
+<h4>Complete Blueprint to Agent Flow</h4>
+<div class="mermaid">
+flowchart TB
+    subgraph "Phase 1: Resolution"
+        A[Blueprint YAML] --> B[Resolve Reference]
+        B --> C[Check Version Compatibility]
+        C --> D{SHA-256 Verify}
+        D -->|Pass| E[Blueprint Validated]
+        D -->|Fail| X[Abort: Tampered]
+    end
+
+    subgraph "Phase 2: Resource Creation"
+        E --> F[Start/Reuse Gateway]
+        F --> G[Register Provider]
+        G --> H[Build Sandbox Image]
+        H --> I[Apply Landlock Rules]
+        I --> J[Configure Network Policy]
+    end
+
+    subgraph "Phase 3: Agent Startup"
+        J --> K[Start Container]
+        K --> L[Enter Namespaces]
+        L --> M[Drop Capabilities]
+        M --> N[Enable Seccomp]
+        N --> O[Launch Agent]
+        O --> P[Register with Gateway]
+        P --> Q[Agent Ready]
+    end
+
+    subgraph "Runtime"
+        Q --> R[Process User Requests]
+        R --> S{Egress Request?}
+        S -->|Yes| T[Gateway Policy Check]
+        T -->|Allow| U[Forward to Target]
+        T -->|Deny| V[Block + Log]
+        S -->|No| R
+    end
+
+    style D fill:#ff9900,stroke:#333,stroke-width:2px
+    style H fill:#0066ff,stroke:#333,stroke-width:2px
+    style Q fill:#00aa00,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<h2>7. Environment Variables Reference</h2>
+
+<p>Key environment variables for configuring the onboarding process:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Variable</th>
+      <th>Purpose</th>
+      <th>Example Values</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>NEMOCLAW_AGENT</code></td>
+      <td>Agent framework selection</td>
+      <td><code>openclaw</code>, <code>hermes</code>, <code>langchain-deepagents-code</code></td>
+    </tr>
+    <tr>
+      <td><code>NEMOCLAW_PROVIDER</code></td>
+      <td>Inference provider</td>
+      <td><code>build</code>, <code>openai</code>, <code>anthropic</code>, <code>ollama</code></td>
+    </tr>
+    <tr>
+      <td><code>NEMOCLAW_SANDBOX_NAME</code></td>
+      <td>Name for the sandbox</td>
+      <td><code>my-agent</code>, <code>prod-claw</code></td>
+    </tr>
+    <tr>
+      <td><code>NEMOCLAW_NON_INTERACTIVE</code></td>
+      <td>Skip interactive prompts</td>
+      <td><code>1</code></td>
+    </tr>
+    <tr>
+      <td><code>NEMOCLAW_WEB_SEARCH_PROVIDER</code></td>
+      <td>Web search backend</td>
+      <td><code>brave</code>, <code>tavily</code>, <code>none</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<hr>
+
+<h2>Quiz: Test Your Understanding</h2>
+
+<div class="quiz">
+  <h3>Question 1</h3>
+  <p>What is the primary purpose of SHA-256 digest verification in the blueprint flow?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p>SHA-256 digest verification ensures <strong>supply chain security</strong> by cryptographically verifying that the blueprint has not been tampered with since it was signed. This prevents man-in-the-middle attacks, ensures reproducible deployments, and provides auditability. If verification fails, no resources are created - there is no "proceed anyway" option.</p>
+  </details>
+
+  <h3>Question 2</h3>
+  <p>Which blueprint fields can be modified at runtime, and which require sandbox re-creation?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p><strong>Runtime modifiable (hot-reloadable):</strong> Network policies and Inference routing configuration.<br><br><strong>Require sandbox re-creation:</strong> Agent type/version, Sandbox image specification, Filesystem layout (Landlock rules), and Process constraints (capabilities, seccomp filters).</p>
+  </details>
+
+  <h3>Question 3</h3>
+  <p>What happens during the 13-step onboarding process between "Build sandbox image" and "Agent Ready"?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p>After building the sandbox image (step 10), the process: <strong>Step 11</strong> - Applies network policy tier (Balanced/Restricted/Open). <strong>Step 12</strong> - Verifies readiness (gateway connection, dashboard accessibility, inference.local route). <strong>Step 13</strong> - Displays the ready summary with dashboard URL. Then during container startup, security layers are applied in order: namespace entry, capability dropping, Landlock application, and seccomp enablement before the agent launches.</p>
+  </details>
+
+  <h3>Question 4</h3>
+  <p>How does the OpenShell Gateway handle inference requests from the agent?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p>The agent sends requests to <code>inference.local</code>, which the gateway intercepts. The gateway then: (1) validates the request against the inference policy, (2) injects managed credentials that the agent never sees, (3) routes to the actual provider (Anthropic, OpenAI, etc.), and (4) returns the response. This provides credential isolation, model enforcement, usage tracking, and the ability to switch providers without modifying the agent.</p>
+  </details>
+
+  <h3>Question 5</h3>
+  <p>What are the four key resources created during the resource creation phase, and what is each one's primary responsibility?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p><strong>Gateway:</strong> Central orchestration - owns sandbox lifecycle, networking, policy enforcement, and inference routing.<br><br><strong>Provider:</strong> Inference configuration - validates credentials, registers routes, and configures model access.<br><br><strong>Sandbox:</strong> Isolated container - runs the agent with all security constraints (Landlock, capabilities, seccomp).<br><br><strong>Policy:</strong> Network rules - defines allowed egress endpoints, methods, and paths with support for hot-reloading.</p>
+  </details>
+</div>
+
+<hr>
+
+<h2>References</h2>
+
+<ul>
+  <li><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/how-it-works.md">NemoClaw How It Works Documentation</a> - Blueprint structure and verification flow</li>
+  <li><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md">NemoClaw Quickstart Guide</a> - CLI commands and onboarding process</li>
+  <li><a href="https://github.com/NVIDIA/OpenShell">NVIDIA OpenShell GitHub Repository</a> - Source code and technical details</li>
+  <li><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/">OpenClaw Security Documentation</a> - Security architecture and protections</li>
+  <li><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/manage-sandboxes/">OpenClaw Sandbox Management</a> - Runtime management commands</li>
+</ul>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+      <li><a href="../reference/0003-deepagents-code-reference.html">DeepAgents Code Reference</a></li>
+    </ul>
+  </div>
+
+  </article>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0006'),
+      getLesson('0008')
+    );
+  </script>
+</body>
+</html>

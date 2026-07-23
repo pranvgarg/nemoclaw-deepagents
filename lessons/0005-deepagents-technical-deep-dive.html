@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 5: DeepAgents Technical Deep Dive</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+    <h1>Lesson 5: DeepAgents Technical Deep Dive</h1>
+    <p class="citation">Understanding DeepAgents architecture, NemoClaw configurations, and how to choose between OpenClaw vs DeepAgents</p>
+
+    <div class="insight">
+      <strong>Key Insight:</strong> NemoClaw + OpenShell provide the sandbox infrastructure. The <em>agent layer</em> is swappable: you can run NVIDIA's <strong>OpenClaw</strong> (bundled, general-purpose) OR LangChain's <strong>DeepAgents/dcode</strong> (coding-focused, feature-rich).
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Part 1: The Two NemoClaw Configurations</h2>
+
+    <p>NemoClaw is NOT tied to a single agent. The Blueprint specifies which agent runs inside the OpenShell sandbox.</p>
+
+    <div class="diagram-container">
+      <h4>NemoClaw Agent Layer is Swappable</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph SHARED["SHARED INFRASTRUCTURE"]
+        NC["NemoClaw<br/>(Orchestration)"]
+        OS["OpenShell<br/>(Sandbox)"]
+    end
+
+    subgraph OPTION_A["OPTION A: OpenClaw"]
+        OC["OpenClaw Agent<br/>NVIDIA's bundled agent"]
+        OC_FEATURES["• General-purpose<br/>• Fixed harness<br/>• Basic memory<br/>• CLI only"]
+    end
+
+    subgraph OPTION_B["OPTION B: DeepAgents"]
+        DA["DeepAgents (dcode)<br/>LangChain's coding agent"]
+        DA_FEATURES["• Coding-focused<br/>• Tunable harness<br/>• Persistent memory<br/>• Python SDK<br/>• Subagents<br/>• LangSmith tracing"]
+    end
+
+    NC --> OS
+    OS --> OC
+    OS --> DA
+
+    style SHARED fill:#f5f5f5,stroke:#666,stroke-width:2px
+    style OPTION_A fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+    style OPTION_B fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+      </div>
+    </div>
+
+    <div class="comparison-box">
+      <div class="box-openclaw">
+        <h4 style="margin-top:0; color:#1a5fb4;">NemoClaw + OpenClaw</h4>
+        <ul>
+          <li><strong>Source:</strong> NVIDIA (bundled)</li>
+          <li><strong>Focus:</strong> General AI assistant</li>
+          <li><strong>Harness:</strong> Fixed</li>
+          <li><strong>Memory:</strong> Session-only</li>
+          <li><strong>Skills:</strong> Limited</li>
+          <li><strong>Subagents:</strong> No</li>
+          <li><strong>SDK:</strong> CLI only</li>
+          <li><strong>Tracing:</strong> None</li>
+        </ul>
+        <p><strong>Best for:</strong> Quick setup, general tasks, NVIDIA-managed experience</p>
+      </div>
+      <div class="box-deepagents">
+        <h4 style="margin-top:0; color:#76b900;">NemoClaw + DeepAgents</h4>
+        <ul>
+          <li><strong>Source:</strong> LangChain (separate)</li>
+          <li><strong>Focus:</strong> Coding agent</li>
+          <li><strong>Harness:</strong> Tunable per model</li>
+          <li><strong>Memory:</strong> Persistent + compaction</li>
+          <li><strong>Skills:</strong> AGENTS.md + skills/</li>
+          <li><strong>Subagents:</strong> Full delegation</li>
+          <li><strong>SDK:</strong> Python API</li>
+          <li><strong>Tracing:</strong> Native LangSmith</li>
+        </ul>
+        <p><strong>Best for:</strong> Coding tasks, complex workflows, enterprise observability</p>
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Part 2: Blueprint Configuration Differences</h2>
+
+    <p>The Blueprint YAML specifies which agent runs inside OpenShell:</p>
+
+    <h3>Blueprint for OpenClaw (NVIDIA Default)</h3>
+
+    <pre class="code-block"><span class="comment"># blueprint-openclaw.yaml</span>
+<span class="keyword">apiVersion:</span> <span class="string">nemoclaw/v1</span>
+<span class="keyword">kind:</span> <span class="string">Blueprint</span>
+<span class="keyword">metadata:</span>
+  <span class="keyword">name:</span> <span class="string">openclaw-default</span>
+  <span class="keyword">version:</span> <span class="string">"1.0.0"</span>
+  <span class="keyword">digest:</span> <span class="string">sha256:a1b2c3d4...</span>
+
+<span class="keyword">spec:</span>
+  <span class="comment"># Agent configuration</span>
+  <span class="keyword">agent:</span>
+    <span class="keyword">type:</span> <span class="string">openclaw</span>
+    <span class="keyword">version:</span> <span class="string">"latest"</span>
+    <span class="keyword">config:</span>
+      <span class="keyword">model:</span> <span class="string">nvidia/nemotron-3-ultra</span>
+
+  <span class="comment"># Sandbox image</span>
+  <span class="keyword">image:</span>
+    <span class="keyword">base:</span> <span class="string">nvcr.io/nvidia/openclaw:latest</span>
+    <span class="keyword">tools:</span>
+      - <span class="string">python3.14</span>
+      - <span class="string">node22</span>
+      - <span class="string">git</span>
+      - <span class="string">gh</span>
+
+  <span class="comment"># Policy tier</span>
+  <span class="keyword">policy:</span>
+    <span class="keyword">tier:</span> <span class="string">balanced</span>
+
+  <span class="comment"># Inference routing</span>
+  <span class="keyword">inference:</span>
+    <span class="keyword">provider:</span> <span class="string">nvidia</span>
+    <span class="keyword">endpoint:</span> <span class="string">inference.local</span></pre>
+
+    <h3>Blueprint for DeepAgents (LangChain)</h3>
+
+    <pre class="code-block"><span class="comment"># blueprint-deepagents.yaml</span>
+<span class="keyword">apiVersion:</span> <span class="string">nemoclaw/v1</span>
+<span class="keyword">kind:</span> <span class="string">Blueprint</span>
+<span class="keyword">metadata:</span>
+  <span class="keyword">name:</span> <span class="string">deepagents-code</span>
+  <span class="keyword">version:</span> <span class="string">"1.0.0"</span>
+  <span class="keyword">digest:</span> <span class="string">sha256:e5f6g7h8...</span>
+
+<span class="keyword">spec:</span>
+  <span class="comment"># Agent configuration - DeepAgents</span>
+  <span class="keyword">agent:</span>
+    <span class="keyword">type:</span> <span class="string">deepagents</span>
+    <span class="keyword">version:</span> <span class="string">"latest"</span>
+    <span class="keyword">config:</span>
+      <span class="keyword">model:</span> <span class="string">nvidia/nemotron-3-ultra</span>
+      <span class="keyword">memory:</span>
+        <span class="keyword">backend:</span> <span class="string">sqlite</span>
+        <span class="keyword">compaction:</span> <span class="keyword">true</span>
+        <span class="keyword">threshold:</span> <span class="string">50000</span>  <span class="comment"># tokens</span>
+      <span class="keyword">skills_path:</span> <span class="string">/sandbox/.deepagents/skills</span>
+      <span class="keyword">agents_path:</span> <span class="string">/sandbox/.deepagents/agents</span>
+
+  <span class="comment"># Sandbox image with DeepAgents pre-installed</span>
+  <span class="keyword">image:</span>
+    <span class="keyword">base:</span> <span class="string">langchain/deepagents-code:latest</span>
+    <span class="keyword">tools:</span>
+      - <span class="string">python3.14</span>
+      - <span class="string">node22</span>
+      - <span class="string">git</span>
+      - <span class="string">gh</span>
+      - <span class="string">dcode</span>  <span class="comment"># DeepAgents CLI</span>
+
+  <span class="comment"># Policy tier</span>
+  <span class="keyword">policy:</span>
+    <span class="keyword">tier:</span> <span class="string">balanced</span>
+    <span class="comment"># DeepAgents needs LangSmith access</span>
+    <span class="keyword">network:</span>
+      <span class="keyword">allow:</span>
+        - <span class="string">api.smith.langchain.com</span>
+
+  <span class="comment"># Inference routing</span>
+  <span class="keyword">inference:</span>
+    <span class="keyword">provider:</span> <span class="string">nvidia</span>
+    <span class="keyword">endpoint:</span> <span class="string">inference.local</span>
+
+  <span class="comment"># LangSmith tracing (DeepAgents feature)</span>
+  <span class="keyword">tracing:</span>
+    <span class="keyword">enabled:</span> <span class="keyword">true</span>
+    <span class="keyword">provider:</span> <span class="string">langsmith</span>
+    <span class="keyword">project:</span> <span class="string">nemoclaw-deepagents</span></pre>
+
+    <!-- ============================================ -->
+    <h2>Part 3: DeepAgents Architecture Deep Dive</h2>
+
+    <div class="diagram-container">
+      <h4>DeepAgents SDK Internal Architecture</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph ENTRY["Entry Point"]
+        CREATE["create_deep_agent()"]
+    end
+
+    subgraph CONFIG["Configuration Layer"]
+        MODEL["Model Config<br/>provider:model"]
+        TOOLS["Tool Registry<br/>built-in + custom + MCP"]
+        MW["Middleware Stack<br/>approval, logging, errors"]
+    end
+
+    subgraph CORE["Core Agent Loop"]
+        PLAN["PLANNING<br/>write_todos()"]
+        EXEC["EXECUTION<br/>Tool calls"]
+        CTX["CONTEXT<br/>Memory + Compaction"]
+        DEL["DELEGATION<br/>Subagents"]
+        SYN["SYNTHESIS<br/>Response"]
+    end
+
+    subgraph STATE["State Management"]
+        MEM["Memory System<br/>SQLite + Retrieval"]
+        SKILL["Skills Framework<br/>AGENTS.md"]
+        SUB["Subagent Pool<br/>Isolated contexts"]
+    end
+
+    CREATE --> MODEL
+    CREATE --> TOOLS
+    CREATE --> MW
+
+    MODEL --> PLAN
+    TOOLS --> EXEC
+    MW --> EXEC
+
+    PLAN --> EXEC
+    EXEC --> CTX
+    CTX --> DEL
+    DEL --> SYN
+    SYN -.->|"If more work"| PLAN
+
+    CTX <--> MEM
+    PLAN <--> SKILL
+    DEL <--> SUB
+
+    style ENTRY fill:#76b900,stroke:#5a8f00,color:#fff
+    style CONFIG fill:#e8f5e9,stroke:#76b900
+    style CORE fill:#fff3e0,stroke:#f57c00
+    style STATE fill:#e3f2fd,stroke:#1a5fb4
+      </div>
+    </div>
+
+    <h3>3.1 Creating a Deep Agent (Python SDK)</h3>
+
+    <pre class="code-block"><span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+<span class="keyword">from</span> deepagents.tools <span class="keyword">import</span> read_file, write_file, execute, web_search
+
+<span class="comment"># Basic agent creation</span>
+agent = <span class="function">create_deep_agent</span>(
+    <span class="comment"># Model: provider:model format - works with ANY LLM</span>
+    model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+
+    <span class="comment"># Tools the agent can use</span>
+    tools=[read_file, write_file, execute, web_search],
+
+    <span class="comment"># System prompt for behavior</span>
+    system_prompt=<span class="string">"""You are a senior software engineer.
+    For complex tasks, use write_todos to decompose into steps.
+    Always run tests after making changes.
+    Follow the coding standards in AGENTS.md."""</span>
+)
+
+<span class="comment"># Invoke the agent</span>
+response = agent.<span class="function">invoke</span>(<span class="string">"Add comprehensive unit tests for the auth module"</span>)
+
+<span class="comment"># Stream responses</span>
+<span class="keyword">for</span> chunk <span class="keyword">in</span> agent.<span class="function">stream</span>(<span class="string">"Refactor the database layer"</span>):
+    <span class="function">print</span>(chunk, end=<span class="string">""</span>)</pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/quickstart" target="_blank">LangChain DeepAgents Quickstart</a></p>
+
+    <h3>3.2 Model Provider Support</h3>
+
+    <p>DeepAgents works with <strong>any LLM</strong> via the <code>provider:model</code> format:</p>
+
+    <pre class="code-block"><span class="comment"># NVIDIA (recommended for NemoClaw)</span>
+agent = <span class="function">create_deep_agent</span>(model=<span class="string">"nvidia:nemotron-3-ultra"</span>)
+
+<span class="comment"># OpenAI</span>
+agent = <span class="function">create_deep_agent</span>(model=<span class="string">"openai:gpt-4o"</span>)
+
+<span class="comment"># Anthropic</span>
+agent = <span class="function">create_deep_agent</span>(model=<span class="string">"anthropic:claude-sonnet-4-20250514"</span>)
+
+<span class="comment"># Google</span>
+agent = <span class="function">create_deep_agent</span>(model=<span class="string">"google_genai:gemini-2.5-flash"</span>)
+
+<span class="comment"># Local inference (Ollama)</span>
+agent = <span class="function">create_deep_agent</span>(model=<span class="string">"ollama:llama3.3:70b"</span>)
+
+<span class="comment"># OpenRouter (access to many models)</span>
+agent = <span class="function">create_deep_agent</span>(model=<span class="string">"openrouter:meta-llama/llama-3-70b"</span>)
+
+<span class="comment"># Fireworks</span>
+agent = <span class="function">create_deep_agent</span>(model=<span class="string">"fireworks:accounts/fireworks/models/llama-v3-70b"</span>)</pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/code/configuration" target="_blank">LangChain DeepAgents Configuration</a></p>
+
+    <!-- ============================================ -->
+    <h3>3.3 The Planning System (write_todos)</h3>
+
+    <p>DeepAgents uses <code>write_todos</code> for automatic task decomposition:</p>
+
+    <div class="diagram-container">
+      <h4>Planning System Flow</h4>
+      <div class="mermaid">
+sequenceDiagram
+    participant U as User
+    participant A as Agent
+    participant P as Planning (write_todos)
+    participant T as Tools
+    participant M as Memory
+
+    U->>A: "Refactor the database module"
+    A->>P: Decompose task
+    P-->>A: Returns todo list
+
+    Note over A: Todo List Created:<br/>1. Read structure<br/>2. Identify issues<br/>3. Create new structure<br/>4. Move functions<br/>5. Update imports<br/>6. Run tests
+
+    loop For each todo
+        A->>T: Execute tool calls
+        T-->>A: Results
+        A->>P: Update todo status
+        A->>M: Store context
+    end
+
+    A->>M: Store completion summary
+    A-->>U: Final response
+      </div>
+    </div>
+
+    <pre class="code-block"><span class="comment"># The agent automatically calls write_todos for complex tasks</span>
+<span class="comment"># Internal todo structure:</span>
+
+todos = [
+    {
+        <span class="string">"id"</span>: <span class="string">1</span>,
+        <span class="string">"task"</span>: <span class="string">"Read current database.py structure"</span>,
+        <span class="string">"status"</span>: <span class="string">"pending"</span>,
+        <span class="string">"dependencies"</span>: []
+    },
+    {
+        <span class="string">"id"</span>: <span class="string">2</span>,
+        <span class="string">"task"</span>: <span class="string">"Identify code smells and duplication"</span>,
+        <span class="string">"status"</span>: <span class="string">"pending"</span>,
+        <span class="string">"dependencies"</span>: [<span class="string">1</span>]
+    },
+    {
+        <span class="string">"id"</span>: <span class="string">3</span>,
+        <span class="string">"task"</span>: <span class="string">"Create new modular structure"</span>,
+        <span class="string">"status"</span>: <span class="string">"pending"</span>,
+        <span class="string">"dependencies"</span>: [<span class="string">2</span>]
+    },
+    {
+        <span class="string">"id"</span>: <span class="string">4</span>,
+        <span class="string">"task"</span>: <span class="string">"Move functions to appropriate modules"</span>,
+        <span class="string">"status"</span>: <span class="string">"pending"</span>,
+        <span class="string">"dependencies"</span>: [<span class="string">3</span>]
+    },
+    {
+        <span class="string">"id"</span>: <span class="string">5</span>,
+        <span class="string">"task"</span>: <span class="string">"Update imports across codebase"</span>,
+        <span class="string">"status"</span>: <span class="string">"pending"</span>,
+        <span class="string">"dependencies"</span>: [<span class="string">4</span>]
+    },
+    {
+        <span class="string">"id"</span>: <span class="string">6</span>,
+        <span class="string">"task"</span>: <span class="string">"Run tests to verify"</span>,
+        <span class="string">"status"</span>: <span class="string">"pending"</span>,
+        <span class="string">"dependencies"</span>: [<span class="string">5</span>]
+    }
+]
+
+<span class="comment"># Agent updates status as it progresses:</span>
+todos[<span class="string">0</span>][<span class="string">"status"</span>] = <span class="string">"completed"</span>
+todos[<span class="string">0</span>][<span class="string">"result"</span>] = <span class="string">"Found 3 main classes: Connection, Query, Migration"</span></pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/quickstart" target="_blank">LangChain DeepAgents Quickstart</a></p>
+
+    <!-- ============================================ -->
+    <h3>3.4 Memory System</h3>
+
+    <div class="diagram-container">
+      <h4>Memory Architecture</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph MEMORY["DeepAgents Memory System"]
+        subgraph ACTIVE["Active Context"]
+            RECENT["Recent Messages<br/>(in context window)"]
+            SUMMARY["Compacted Summaries<br/>(older conversations)"]
+        end
+
+        subgraph STORAGE["Persistent Storage"]
+            SQLITE["SQLite Database<br/>~/.deepagents/.state/sessions.db"]
+            RETRIEVAL["Retrieval Index<br/>(semantic search)"]
+        end
+
+        subgraph PROCESS["Processing"]
+            COMPACT["Compaction<br/>(when threshold reached)"]
+            RETRIEVE["Retrieval<br/>(relevant context)"]
+        end
+    end
+
+    RECENT -->|"Exceeds threshold"| COMPACT
+    COMPACT -->|"Summaries"| SUMMARY
+    COMPACT -->|"Full messages"| SQLITE
+
+    RETRIEVE -->|"Query"| SQLITE
+    RETRIEVE -->|"Query"| RETRIEVAL
+    RETRIEVE -->|"Inject"| RECENT
+
+    style ACTIVE fill:#fff3e0,stroke:#f57c00
+    style STORAGE fill:#e3f2fd,stroke:#1a5fb4
+    style PROCESS fill:#e8f5e9,stroke:#76b900
+      </div>
+    </div>
+
+    <pre class="code-block"><span class="comment"># Memory configuration in config.toml</span>
+[memory]
+backend = <span class="string">"sqlite"</span>
+compaction_threshold = <span class="string">50000</span>  <span class="comment"># tokens before compaction kicks in</span>
+retrieval_top_k = <span class="string">10</span>           <span class="comment"># number of relevant memories to retrieve</span>
+
+<span class="comment"># Memory is stored at:</span>
+<span class="comment"># ~/.deepagents/.state/sessions.db</span>
+
+<span class="comment"># Programmatic memory access:</span>
+<span class="keyword">from</span> deepagents.memory <span class="keyword">import</span> MemoryStore
+
+memory = <span class="function">MemoryStore</span>(agent_name=<span class="string">"code"</span>)
+
+<span class="comment"># Store important context</span>
+memory.<span class="function">store</span>(
+    key=<span class="string">"project_context"</span>,
+    value=<span class="string">"FastAPI project with SQLAlchemy ORM, using Alembic for migrations"</span>,
+    metadata={<span class="string">"type"</span>: <span class="string">"project_info"</span>, <span class="string">"importance"</span>: <span class="string">"high"</span>}
+)
+
+<span class="comment"># Retrieve relevant memories</span>
+relevant = memory.<span class="function">retrieve</span>(
+    query=<span class="string">"database configuration"</span>,
+    top_k=<span class="string">5</span>
+)
+
+<span class="comment"># Memories persist across sessions</span>
+<span class="comment"># Next session can access previous learnings</span></pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/code/configuration" target="_blank">LangChain DeepAgents Configuration</a></p>
+
+    <!-- ============================================ -->
+    <h3>3.5 Human-in-the-Loop Approval</h3>
+
+    <div class="diagram-container">
+      <h4>HITL Approval Flow</h4>
+      <div class="mermaid">
+sequenceDiagram
+    participant A as Agent
+    participant M as Middleware
+    participant U as User Terminal
+    participant T as Tool
+
+    A->>M: write_file("/src/main.py", content)
+    M->>M: Check approval rules
+
+    alt Auto-approved (matches pattern)
+        M->>T: Execute tool
+        T-->>A: Result
+    else Requires approval
+        M->>U: "Agent wants to write to /src/main.py"<br/>[A]pprove / [D]eny / [E]dit / [S]kip
+        U-->>M: User decision
+
+        alt Approved
+            M->>T: Execute tool
+            T-->>A: Result
+        else Denied
+            M-->>A: ToolDenied error
+        else Edit
+            U->>M: Modified content
+            M->>T: Execute with edits
+            T-->>A: Result
+        end
+    end
+      </div>
+    </div>
+
+    <pre class="code-block"><span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+<span class="keyword">from</span> deepagents.middleware <span class="keyword">import</span> HumanApprovalMiddleware
+
+<span class="comment"># Configure approval middleware</span>
+approval = <span class="function">HumanApprovalMiddleware</span>(
+    <span class="comment"># Tools that ALWAYS require approval</span>
+    require_approval_for=[
+        <span class="string">"write_file"</span>,
+        <span class="string">"execute"</span>,
+        <span class="string">"delete_file"</span>,
+        <span class="string">"git_push"</span>,
+        <span class="string">"git_commit"</span>
+    ],
+
+    <span class="comment"># Patterns that are AUTO-APPROVED (skip prompt)</span>
+    auto_approve_patterns=[
+        <span class="string">"read_file:*"</span>,              <span class="comment"># All file reads</span>
+        <span class="string">"write_file:*.test.py"</span>,     <span class="comment"># Test files</span>
+        <span class="string">"write_file:tests/*"</span>,       <span class="comment"># Tests directory</span>
+        <span class="string">"execute:pytest *"</span>,         <span class="comment"># Running tests</span>
+        <span class="string">"execute:git status"</span>,       <span class="comment"># Git status</span>
+        <span class="string">"execute:git diff *"</span>,       <span class="comment"># Git diff</span>
+        <span class="string">"execute:python -m mypy *"</span>, <span class="comment"># Type checking</span>
+    ],
+
+    <span class="comment"># Timeout for user response (seconds)</span>
+    timeout_seconds=<span class="string">300</span>,
+
+    <span class="comment"># What to do on timeout</span>
+    timeout_action=<span class="string">"deny"</span>,  <span class="comment"># or "approve" for trusted environments</span>
+)
+
+<span class="comment"># Create agent with approval middleware</span>
+agent = <span class="function">create_deep_agent</span>(
+    model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+    tools=[read_file, write_file, execute],
+    middleware=[approval]
+)
+
+<span class="comment"># Custom approval callback for complex logic</span>
+<span class="keyword">def</span> <span class="function">custom_approver</span>(tool_name, tool_input, context):
+    <span class="string">"""
+    Returns:
+        True  - Auto-approve
+        False - Auto-deny
+        "ask" - Prompt user
+    """</span>
+    <span class="comment"># Auto-approve in test environment</span>
+    <span class="keyword">if</span> context.get(<span class="string">"environment"</span>) == <span class="string">"test"</span>:
+        <span class="keyword">return</span> <span class="keyword">True</span>
+
+    <span class="comment"># Auto-deny dangerous patterns</span>
+    <span class="keyword">if</span> <span class="string">"rm -rf"</span> <span class="keyword">in</span> str(tool_input):
+        <span class="keyword">return</span> <span class="keyword">False</span>
+
+    <span class="keyword">if</span> <span class="string">"DROP TABLE"</span> <span class="keyword">in</span> str(tool_input).upper():
+        <span class="keyword">return</span> <span class="keyword">False</span>
+
+    <span class="comment"># Ask user for everything else</span>
+    <span class="keyword">return</span> <span class="string">"ask"</span>
+
+approval = <span class="function">HumanApprovalMiddleware</span>(
+    require_approval_for=[<span class="string">"write_file"</span>, <span class="string">"execute"</span>],
+    approval_callback=custom_approver
+)</pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/code/overview" target="_blank">LangChain DeepAgents Overview</a></p>
+
+    <!-- ============================================ -->
+    <h3>3.6 Subagent Delegation</h3>
+
+    <div class="diagram-container">
+      <h4>Subagent Architecture</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph MAIN["Main Agent"]
+        MA["Primary Agent<br/>Coordinates work"]
+    end
+
+    subgraph SUBS["Subagent Pool"]
+        R["Researcher<br/>web_search, read_file"]
+        V["Reviewer<br/>read_file only"]
+        T["Tester<br/>read_file, execute"]
+        W["Writer<br/>read_file, write_file"]
+    end
+
+    MA -->|"Research best practices"| R
+    MA -->|"Review this code"| V
+    MA -->|"Write and run tests"| T
+    MA -->|"Implement the feature"| W
+
+    R -->|"Findings"| MA
+    V -->|"Review comments"| MA
+    T -->|"Test results"| MA
+    W -->|"Implementation"| MA
+
+    style MAIN fill:#76b900,stroke:#5a8f00,color:#fff
+    style SUBS fill:#e8f5e9,stroke:#76b900
+      </div>
+    </div>
+
+    <pre class="code-block"><span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+<span class="keyword">from</span> deepagents.subagents <span class="keyword">import</span> SubagentConfig
+
+<span class="comment"># Define subagent configurations</span>
+agent = <span class="function">create_deep_agent</span>(
+    model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+    tools=[read_file, write_file, execute],
+
+    subagent_configs={
+        <span class="comment"># Research subagent - for gathering information</span>
+        <span class="string">"researcher"</span>: <span class="function">SubagentConfig</span>(
+            model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+            tools=[web_search, read_file],
+            system_prompt=<span class="string">"You research topics and summarize findings concisely."</span>,
+            max_tokens=<span class="string">2000</span>
+        ),
+
+        <span class="comment"># Code reviewer - read-only, focuses on quality</span>
+        <span class="string">"reviewer"</span>: <span class="function">SubagentConfig</span>(
+            model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+            tools=[read_file],  <span class="comment"># Read-only!</span>
+            system_prompt=<span class="string">"You review code for bugs, security issues, and improvements."</span>,
+            max_tokens=<span class="string">1500</span>
+        ),
+
+        <span class="comment"># Test writer - can execute tests</span>
+        <span class="string">"tester"</span>: <span class="function">SubagentConfig</span>(
+            model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+            tools=[read_file, write_file, execute],
+            system_prompt=<span class="string">"You write comprehensive tests and run them."</span>,
+            max_tokens=<span class="string">2000</span>
+        ),
+
+        <span class="comment"># Documentation writer</span>
+        <span class="string">"documenter"</span>: <span class="function">SubagentConfig</span>(
+            model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+            tools=[read_file, write_file],
+            system_prompt=<span class="string">"You write clear, comprehensive documentation."</span>,
+            max_tokens=<span class="string">3000</span>
+        )
+    }
+)
+
+<span class="comment"># The main agent can now delegate:</span>
+<span class="comment"># "I'll have the reviewer check this code..."</span>
+<span class="comment"># "Let me delegate the test writing to the tester subagent..."</span>
+<span class="comment"># "I'll ask the researcher to look into best practices..."</span></pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/code/overview" target="_blank">LangChain DeepAgents Overview</a></p>
+
+    <!-- ============================================ -->
+    <h3>3.7 Skills Framework (AGENTS.md)</h3>
+
+    <pre class="code-block"><span class="comment"># ~/.deepagents/code/AGENTS.md (User-level - applies to all projects)</span>
+
+<span class="comment">## About Me</span>
+I'm a senior Python developer specializing in microservices.
+I prefer functional programming patterns where appropriate.
+
+<span class="comment">## Coding Standards</span>
+- Always use type hints for function parameters and returns
+- Use dataclasses for DTOs, Pydantic for validation
+- Prefer composition over inheritance
+- Maximum function length: 30 lines
+- Maximum file length: 300 lines
+
+<span class="comment">## Testing Philosophy</span>
+- Use pytest (never unittest)
+- Aim for 80%+ coverage on business logic
+- Use pytest-asyncio for async tests
+- Mock external services, don't mock internal code
+
+<span class="comment">## Tools I Use</span>
+- FastAPI for APIs
+- SQLAlchemy with async sessions
+- Alembic for migrations
+- structlog for logging (never print())
+- mypy for type checking
+- ruff for linting
+
+<span class="comment">## Things to Avoid</span>
+- Don't use global mutable state
+- Don't commit .env files
+- Don't use bare except clauses
+- Don't ignore type errors</pre>
+
+    <pre class="code-block"><span class="comment"># {project}/.deepagents/AGENTS.md (Project-level - specific to this repo)</span>
+
+<span class="comment">## Project: Payment Service</span>
+
+<span class="comment">## Architecture</span>
+This is a domain-driven design project with:
+- Event sourcing for transaction history
+- CQRS pattern (separate read/write models)
+- Saga pattern for distributed transactions
+
+<span class="comment">## Critical Files (Handle with Care)</span>
+- src/domain/payment.py - Core payment aggregate
+- src/events/handlers.py - Event processing (changes here affect all downstream)
+- src/sagas/payment_saga.py - Distributed transaction coordinator
+- alembic/versions/ - Database migrations (never modify existing)
+
+<span class="comment">## Environment Setup</span>
+<span class="string">```bash
+# Start dependencies
+docker-compose up -d postgres redis
+
+# Run migrations
+alembic upgrade head
+
+# Run tests
+pytest -v --cov=src
+```</span>
+
+<span class="comment">## Domain Rules</span>
+- Payments must be idempotent (use idempotency_key)
+- All money calculations use Decimal, never float
+- Timestamps are always UTC
+- Event handlers must be idempotent</pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/code/configuration" target="_blank">LangChain DeepAgents Configuration</a></p>
+
+    <!-- ============================================ -->
+    <h2>Part 4: OpenShell Integration (Sandbox-as-Tool)</h2>
+
+    <p>When DeepAgents runs inside NemoClaw/OpenShell, it uses the <strong>sandbox-as-tool</strong> pattern:</p>
+
+    <div class="diagram-container">
+      <h4>Sandbox-as-Tool Pattern</h4>
+      <div class="mermaid">
+flowchart LR
+    subgraph LOCAL["LOCAL (Your Machine)"]
+        DCODE["dcode Process<br/>• LLM loop<br/>• Memory<br/>• Tool dispatch<br/>• Planning"]
+    end
+
+    subgraph REMOTE["REMOTE (OpenShell Sandbox)"]
+        FS["Filesystem<br/>read_file<br/>write_file"]
+        EXEC["Execution<br/>shell commands"]
+        TEST["Testing<br/>pytest, etc."]
+        REPO["Source Code<br/>/sandbox/project"]
+    end
+
+    subgraph INFERENCE["INFERENCE"]
+        MODEL["Nemotron 3 Ultra<br/>(via inference.local)"]
+    end
+
+    DCODE -->|"Tool calls<br/>over network"| FS
+    DCODE -->|"Tool calls"| EXEC
+    DCODE -->|"Tool calls"| TEST
+    DCODE <-->|"LLM requests"| MODEL
+
+    FS <--> REPO
+    EXEC <--> REPO
+    TEST <--> REPO
+
+    style LOCAL fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style REMOTE fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+    style INFERENCE fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+      </div>
+    </div>
+
+    <pre class="code-block"><span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+<span class="keyword">from</span> deepagents.sandboxes <span class="keyword">import</span> OpenShellSandbox
+
+<span class="comment"># Configure OpenShell as the sandbox provider</span>
+sandbox = <span class="function">OpenShellSandbox</span>(
+    <span class="comment"># Blueprint to use</span>
+    blueprint=<span class="string">"nemoclaw/deep-agents-code:latest"</span>,
+
+    <span class="comment"># Security policy tier</span>
+    policy_tier=<span class="string">"balanced"</span>,
+
+    <span class="comment"># Inference provider</span>
+    inference_provider=<span class="string">"nvidia"</span>,
+
+    <span class="comment"># Mount project directory into sandbox</span>
+    mount_project=<span class="keyword">True</span>,
+    project_path=<span class="string">"/sandbox/project"</span>
+)
+
+<span class="comment"># Create agent with OpenShell sandbox</span>
+agent = <span class="function">create_deep_agent</span>(
+    model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+    sandbox=sandbox,  <span class="comment"># Tools execute in OpenShell!</span>
+    tools=[read_file, write_file, execute]
+)
+
+<span class="comment"># Now when agent calls read_file("/src/main.py"):</span>
+<span class="comment"># 1. dcode process runs LOCALLY (your machine)</span>
+<span class="comment"># 2. read_file call goes to REMOTE OpenShell sandbox</span>
+<span class="comment"># 3. File content returned from sandbox</span>
+<span class="comment"># 4. Agent processes locally, makes decisions</span>
+<span class="comment"># 5. Repeat...</span></pre>
+
+    <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/code/remote-sandboxes" target="_blank">LangChain Remote Sandboxes</a></p>
+
+    <!-- ============================================ -->
+    <h2>Part 5: Multi-Agent System Benefits</h2>
+
+    <p>How does NemoClaw + DeepAgents help with multi-agent systems?</p>
+
+    <div class="diagram-container">
+      <h4>Multi-Agent Isolation with OpenShell</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph ORCHESTRATOR["Orchestrator (Your Code)"]
+        ORCH["Multi-Agent<br/>Coordinator"]
+    end
+
+    subgraph NEMOCLAW["NemoClaw Infrastructure"]
+        subgraph SANDBOX1["OpenShell Sandbox 1"]
+            A1["Agent: Frontend Dev<br/>• React tools<br/>• npm access<br/>• /sandbox/frontend"]
+        end
+
+        subgraph SANDBOX2["OpenShell Sandbox 2"]
+            A2["Agent: Backend Dev<br/>• Python tools<br/>• DB access<br/>• /sandbox/backend"]
+        end
+
+        subgraph SANDBOX3["OpenShell Sandbox 3"]
+            A3["Agent: DevOps<br/>• kubectl<br/>• terraform<br/>• /sandbox/infra"]
+        end
+    end
+
+    subgraph SHARED["Shared Resources"]
+        GIT["Git Repository<br/>(read-only mount)"]
+        DOCS["Documentation<br/>(shared volume)"]
+    end
+
+    ORCH --> A1
+    ORCH --> A2
+    ORCH --> A3
+
+    A1 <-.->|"Isolated"| A2
+    A2 <-.->|"Isolated"| A3
+
+    A1 --> GIT
+    A2 --> GIT
+    A3 --> GIT
+
+    A1 --> DOCS
+    A2 --> DOCS
+    A3 --> DOCS
+
+    style ORCHESTRATOR fill:#76b900,stroke:#5a8f00,color:#fff
+    style SANDBOX1 fill:#e3f2fd,stroke:#1a5fb4
+    style SANDBOX2 fill:#e8f5e9,stroke:#76b900
+    style SANDBOX3 fill:#fff3e0,stroke:#f57c00
+      </div>
+    </div>
+
+    <h3>Benefits for Multi-Agent Systems</h3>
+
+    <table>
+      <tr>
+        <th>Benefit</th>
+        <th>How NemoClaw + DeepAgents Provides It</th>
+      </tr>
+      <tr>
+        <td><strong>Isolation</strong></td>
+        <td>Each agent runs in its own OpenShell sandbox - one agent's mistakes can't affect others</td>
+      </tr>
+      <tr>
+        <td><strong>Credential Separation</strong></td>
+        <td>Different agents can have different API access without sharing credentials</td>
+      </tr>
+      <tr>
+        <td><strong>Policy Per Agent</strong></td>
+        <td>Frontend agent gets npm access; Backend agent gets database access; neither gets the other's permissions</td>
+      </tr>
+      <tr>
+        <td><strong>Resource Limits</strong></td>
+        <td>Each sandbox has CPU/memory limits - runaway agent can't starve others</td>
+      </tr>
+      <tr>
+        <td><strong>Audit Trails</strong></td>
+        <td>Each sandbox has its own logs - easy to trace which agent did what</td>
+      </tr>
+      <tr>
+        <td><strong>Safe Communication</strong></td>
+        <td>Agents communicate through controlled channels, not direct access</td>
+      </tr>
+    </table>
+
+    <pre class="code-block"><span class="comment"># Multi-agent orchestration with isolated sandboxes</span>
+<span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+<span class="keyword">from</span> deepagents.sandboxes <span class="keyword">import</span> OpenShellSandbox
+
+<span class="comment"># Each agent gets its own isolated sandbox</span>
+frontend_agent = <span class="function">create_deep_agent</span>(
+    model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+    sandbox=<span class="function">OpenShellSandbox</span>(
+        blueprint=<span class="string">"nemoclaw/frontend-dev:latest"</span>,
+        policy_tier=<span class="string">"balanced"</span>,
+        <span class="comment"># Network: npm registry access only</span>
+        network_allow=[<span class="string">"registry.npmjs.org"</span>]
+    ),
+    system_prompt=<span class="string">"You are a frontend developer specializing in React."</span>
+)
+
+backend_agent = <span class="function">create_deep_agent</span>(
+    model=<span class="string">"nvidia:nemotron-3-ultra"</span>,
+    sandbox=<span class="function">OpenShellSandbox</span>(
+        blueprint=<span class="string">"nemoclaw/backend-dev:latest"</span>,
+        policy_tier=<span class="string">"balanced"</span>,
+        <span class="comment"># Network: PyPI + internal database</span>
+        network_allow=[<span class="string">"pypi.org"</span>, <span class="string">"db.internal:5432"</span>]
+    ),
+    system_prompt=<span class="string">"You are a backend developer specializing in Python APIs."</span>
+)
+
+<span class="comment"># Orchestrate: frontend agent can't access database, backend can't access npm</span>
+<span class="keyword">async def</span> <span class="function">build_feature</span>(feature_spec):
+    <span class="comment"># Backend builds API</span>
+    api_result = <span class="keyword">await</span> backend_agent.<span class="function">invoke</span>(
+        f<span class="string">"Build API endpoint for: {feature_spec}"</span>
+    )
+
+    <span class="comment"># Frontend builds UI (can see API spec, can't access backend DB)</span>
+    ui_result = <span class="keyword">await</span> frontend_agent.<span class="function">invoke</span>(
+        f<span class="string">"Build React component for: {feature_spec}\nAPI spec: {api_result}"</span>
+    )
+
+    <span class="keyword">return</span> {<span class="string">"api"</span>: api_result, <span class="string">"ui"</span>: ui_result}</pre>
+
+    <!-- ============================================ -->
+    <h2>Part 6: Complete Configuration Reference</h2>
+
+    <pre class="code-block"><span class="comment"># ~/.deepagents/config.toml - Complete DeepAgents configuration</span>
+
+[default]
+<span class="comment"># Default model for all agents</span>
+model = <span class="string">"nvidia:nemotron-3-ultra"</span>
+
+<span class="comment"># Default sandbox provider</span>
+sandbox_provider = <span class="string">"openshell"</span>
+
+[memory]
+<span class="comment"># Memory backend (sqlite or redis)</span>
+backend = <span class="string">"sqlite"</span>
+
+<span class="comment"># Token count before compaction kicks in</span>
+compaction_threshold = <span class="string">50000</span>
+
+<span class="comment"># Number of relevant memories to retrieve</span>
+retrieval_top_k = <span class="string">10</span>
+
+<span class="comment"># Memory database path</span>
+db_path = <span class="string">"~/.deepagents/.state/sessions.db"</span>
+
+[approval]
+<span class="comment"># Tools requiring human approval</span>
+require_for = [<span class="string">"write_file"</span>, <span class="string">"execute"</span>, <span class="string">"delete_file"</span>, <span class="string">"git_push"</span>]
+
+<span class="comment"># Auto-approve all read operations</span>
+auto_approve_reads = <span class="keyword">true</span>
+
+<span class="comment"># Patterns to auto-approve</span>
+auto_approve_patterns = [
+    <span class="string">"write_file:*.test.py"</span>,
+    <span class="string">"write_file:tests/*"</span>,
+    <span class="string">"execute:pytest *"</span>,
+    <span class="string">"execute:git status"</span>,
+    <span class="string">"execute:git diff *"</span>
+]
+
+<span class="comment"># Timeout for approval prompt (seconds)</span>
+timeout_seconds = <span class="string">300</span>
+
+<span class="comment"># Action on timeout: "deny" or "approve"</span>
+timeout_action = <span class="string">"deny"</span>
+
+[tracing]
+<span class="comment"># LangSmith project name</span>
+langsmith_project = <span class="string">"my-coding-agent"</span>
+
+<span class="comment"># Log level: DEBUG, INFO, WARNING, ERROR</span>
+log_level = <span class="string">"INFO"</span>
+
+<span class="comment"># Enable detailed tool tracing</span>
+trace_tools = <span class="keyword">true</span>
+
+[sandbox.openshell]
+<span class="comment"># OpenShell sandbox configuration</span>
+blueprint = <span class="string">"nemoclaw/deep-agents-code:latest"</span>
+policy_tier = <span class="string">"balanced"</span>
+inference_provider = <span class="string">"nvidia"</span>
+
+<span class="comment"># Mount local project into sandbox</span>
+mount_project = <span class="keyword">true</span>
+project_mount_path = <span class="string">"/sandbox/project"</span>
+
+[sandbox.langsmith]
+<span class="comment"># Alternative: LangSmith sandbox</span>
+api_key_env = <span class="string">"LANGSMITH_API_KEY"</span>
+
+[subagents]
+<span class="comment"># Default configuration for subagents</span>
+max_concurrent = <span class="string">3</span>
+default_max_tokens = <span class="string">2000</span>
+inherit_memory = <span class="keyword">false</span></pre>
+
+    <!-- ============================================ -->
+    <h2>Knowledge Check</h2>
+
+    <div id="quiz-container"></div>
+
+    <script>
+      const quizData = [
+        {
+          id: 'q1',
+          question: 'What is the key difference between NemoClaw+OpenClaw and NemoClaw+DeepAgents?',
+          options: [
+            'OpenClaw is faster, DeepAgents is more accurate',
+            'OpenClaw is NVIDIA bundled agent, DeepAgents is LangChain feature-rich coding agent',
+            'OpenClaw supports more models than DeepAgents',
+            'There is no difference, they are the same'
+          ],
+          correctIndex: 1,
+          explanation: 'OpenClaw is NVIDIA\'s bundled general-purpose agent. DeepAgents (dcode) is LangChain\'s feature-rich coding agent with planning, memory, subagents, and LangSmith tracing.'
+        },
+        {
+          id: 'q2',
+          question: 'What does the write_todos tool do in DeepAgents?',
+          options: [
+            'Writes tasks to a todo list file',
+            'Automatically decomposes complex tasks into steps the agent executes',
+            'Sends notifications to team members',
+            'Creates GitHub issues'
+          ],
+          correctIndex: 1,
+          explanation: 'write_todos is the planning system - it decomposes complex tasks into ordered steps with dependencies, which the agent then executes one by one, updating status as it goes.'
+        },
+        {
+          id: 'q3',
+          question: 'In the sandbox-as-tool pattern, where does the LLM loop run?',
+          options: [
+            'Inside the OpenShell sandbox container',
+            'Locally on your machine, with tool calls going to remote sandbox',
+            'On NVIDIA\'s cloud servers',
+            'Split between local and remote'
+          ],
+          correctIndex: 1,
+          explanation: 'The dcode process (LLM loop, memory, planning) runs LOCALLY. Only tool calls (read_file, write_file, execute) are sent to the remote OpenShell sandbox.'
+        },
+        {
+          id: 'q4',
+          question: 'How does DeepAgents handle memory when context grows too large?',
+          options: [
+            'Truncates old messages and loses them',
+            'Compacts older messages into summaries, stores full text in SQLite',
+            'Sends overflow to NVIDIA cloud storage',
+            'Stops accepting new input'
+          ],
+          correctIndex: 1,
+          explanation: 'DeepAgents uses compaction - when context exceeds the threshold, older messages are summarized (summaries stay in context) and full messages are stored in SQLite for retrieval.'
+        },
+        {
+          id: 'q5',
+          question: 'What is the purpose of AGENTS.md in DeepAgents?',
+          options: [
+            'Defines which agents can access the system',
+            'Contains custom instructions and coding standards for the agent',
+            'Lists all available subagents',
+            'Configures network permissions'
+          ],
+          correctIndex: 1,
+          explanation: 'AGENTS.md is the skills/instructions file where you define coding standards, project context, domain rules, and preferences that shape agent behavior.'
+        },
+        {
+          id: 'q6',
+          question: 'How does OpenShell benefit multi-agent systems?',
+          options: [
+            'Makes agents run faster',
+            'Provides isolation so one agent\'s mistakes don\'t affect others, with per-agent policies',
+            'Reduces API costs',
+            'Enables agents to share memory'
+          ],
+          correctIndex: 1,
+          explanation: 'Each agent runs in its own isolated sandbox with its own policies. A frontend agent can\'t access the backend database, and a runaway agent can\'t starve others of resources.'
+        }
+      ];
+
+      document.addEventListener('DOMContentLoaded', function() {
+        window.quiz = createQuiz('quiz-container', quizData);
+      });
+    </script>
+
+    <!-- ============================================ -->
+    <h2>Primary Source Reading</h2>
+
+    <div style="background: #e8f5e9; padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+      <h4 style="margin-top: 0;">Recommended Reading</h4>
+      <ol>
+        <li>
+          <strong>LangChain DeepAgents Code Overview</strong><br/>
+          <a href="https://docs.langchain.com/oss/python/deepagents/code/overview" target="_blank">https://docs.langchain.com/oss/python/deepagents/code/overview</a><br/>
+          <em>Complete dcode architecture and features</em>
+        </li>
+        <li>
+          <strong>DeepAgents Configuration Reference</strong><br/>
+          <a href="https://docs.langchain.com/oss/python/deepagents/code/configuration" target="_blank">https://docs.langchain.com/oss/python/deepagents/code/configuration</a><br/>
+          <em>All configuration options with examples</em>
+        </li>
+        <li>
+          <strong>Remote Sandboxes Guide</strong><br/>
+          <a href="https://docs.langchain.com/oss/python/deepagents/code/remote-sandboxes" target="_blank">https://docs.langchain.com/oss/python/deepagents/code/remote-sandboxes</a><br/>
+          <em>Sandbox-as-tool pattern explained</em>
+        </li>
+        <li>
+          <strong>Harness Tuning Playbook</strong><br/>
+          <a href="https://www.langchain.com/blog/tuning-the-harness-not-the-model-a-nemotron-3-ultra-playbook" target="_blank">LangChain Blog</a><br/>
+          <em>How to tune DeepAgents harness for different models</em>
+        </li>
+      </ol>
+    </div>
+
+  </article>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0003-deepagents-code-reference.html">DeepAgents Code Reference</a></li>
+    </ul>
+  </div>
+
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(getLesson('0004'), getLesson('0006'));
+  </script>
+</body>
+</html>

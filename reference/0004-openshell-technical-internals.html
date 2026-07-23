@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reference: OpenShell Technical Internals</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <style>
+    .tech-section {
+      margin: 2rem 0;
+      padding: 1.5rem;
+      background: #f8f9fa;
+      border-radius: 8px;
+      border-left: 4px solid #76b900;
+    }
+    .tech-section h3 {
+      margin-top: 0;
+      color: #76b900;
+    }
+    .code-block {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 1rem;
+      border-radius: 4px;
+      overflow-x: auto;
+      font-family: monospace;
+      font-size: 0.85rem;
+    }
+    .capability-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 0.5rem;
+    }
+    .capability-list code {
+      background: #ffebee;
+      color: #c62828;
+      padding: 0.25rem 0.5rem;
+      border-radius: 3px;
+      font-size: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>OpenShell Technical Internals</h1>
+  <p class="citation">Deep technical reference extracted from research. Print-friendly.</p>
+
+  <div class="related-lessons">
+    <h4>Related Lessons</h4>
+    <ul>
+      <li><a href="../lessons/0006-sandbox-technical-implementation.html">Lesson 6: Sandbox Technical Implementation</a></li>
+      <li><a href="../lessons/0010-five-protection-layers-deep-dive.html">Lesson 10: Five Protection Layers</a></li>
+      <li><a href="../lessons/0012-sandbox-deployment-options-and-kubernetes.html">Lesson 12: Sandbox Deployment Options</a></li>
+    </ul>
+  </div>
+
+  <!-- Container Technology -->
+  <div class="tech-section">
+    <h3>1. Container Technology</h3>
+    <p>OpenShell supports <strong>multiple compute backends</strong>:</p>
+    <table>
+      <tr>
+        <th>Backend</th>
+        <th>Use Case</th>
+        <th>Notes</th>
+      </tr>
+      <tr>
+        <td><strong>Docker</strong></td>
+        <td>Local development (primary)</td>
+        <td>Uses host networking for loopback gateway access</td>
+      </tr>
+      <tr>
+        <td><strong>Podman</strong></td>
+        <td>Rootless containers</td>
+        <td>Alternative to Docker</td>
+      </tr>
+      <tr>
+        <td><strong>MicroVM (libkrun)</strong></td>
+        <td>Stronger isolation</td>
+        <td>VM-level isolation</td>
+      </tr>
+      <tr>
+        <td><strong>Kubernetes</strong></td>
+        <td>Production/scale</td>
+        <td>Sidecar topology with init container</td>
+      </tr>
+    </table>
+    <p>The supervisor binary is either bind-mounted or extracted from a configured image.</p>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- Landlock LSM -->
+  <div class="tech-section">
+    <h3>2. Landlock LSM (Filesystem Isolation)</h3>
+    <p><strong>What it is:</strong> Linux Security Module for kernel-level filesystem access control (requires kernel 5.13+, Ubuntu 22.04+).</p>
+
+    <p><strong>Default mode:</strong> <code>compatibility: best_effort</code> - applies rules when kernel supports them.</p>
+
+    <h4>Filesystem Policy</h4>
+    <pre class="code-block">filesystem_policy:
+  read_only:
+    - /usr
+    - /lib
+    - /proc
+    - /dev/urandom
+    - /app
+    - /etc
+    - /var/log
+  read_write:
+    - /sandbox
+    - /tmp
+    - /dev/null
+    - /dev/pts</pre>
+
+    <p><strong>Key behaviors:</strong></p>
+    <ul>
+      <li>Supervisor enriches baseline paths for proxy support files and GPU device paths</li>
+      <li>Inode-type tailoring adjusts rules based on whether paths are directories or files</li>
+      <li><strong>Layout changes require sandbox re-creation</strong> (not hot-reloadable)</li>
+    </ul>
+    <p class="citation">Source: NVIDIA OpenShell Security Documentation</p>
+  </div>
+
+  <!-- Linux Namespaces -->
+  <div class="tech-section">
+    <h3>3. Linux Namespaces</h3>
+    <p>OpenShell uses namespaces for isolation:</p>
+    <ul>
+      <li><strong>Network namespace:</strong> Forces all agent egress through local CONNECT proxy</li>
+      <li><strong>Loopback metadata server:</strong> Inside namespace, serves credential placeholders</li>
+      <li><strong>Mount namespace:</strong> Children enter private mount namespace where sensitive directories (SPIFFE socket paths) are hidden before privilege drop</li>
+    </ul>
+
+    <h4>Kubernetes Sidecar Topology</h4>
+    <p>Uses init container with <code>NET_ADMIN</code> capability for pod-network nftables setup.</p>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- Resource Limits -->
+  <div class="tech-section">
+    <h3>4. Resource Limits (Cgroups)</h3>
+    <pre class="code-block"># Process limit (default 512)
+ulimit -u 512
+
+# File descriptor limit (default 65536)
+ulimit -n 65536
+
+# Docker runtime equivalent
+docker run --ulimit nproc=512:512 --ulimit nofile=65536:65536 ...</pre>
+    <p><strong>Note:</strong> These are best-effort - logs warning if runtime restricts ulimit modification.</p>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- Seccomp -->
+  <div class="tech-section">
+    <h3>5. Seccomp Filters</h3>
+    <p>OpenShell uses seccomp-bpf for syscall filtering:</p>
+    <ul>
+      <li>Sets <code>PR_SET_NO_NEW_PRIVS</code> using <code>prctl()</code> inside sandbox process</li>
+      <li>BPF socket domain filters block dangerous syscalls including raw socket paths that bypass proxy</li>
+    </ul>
+
+    <h4>Application Order (Critical!)</h4>
+    <ol>
+      <li>Namespace entry</li>
+      <li>Privilege drop</li>
+      <li>Landlock</li>
+      <li>Seccomp</li>
+    </ol>
+
+    <pre class="code-block"># Docker compose config
+security_opt:
+  - no-new-privileges:true</pre>
+    <p class="citation">Source: NVIDIA OpenShell Security Documentation</p>
+  </div>
+
+  <!-- Capability Dropping -->
+  <div class="tech-section">
+    <h3>6. Capability Dropping</h3>
+
+    <h4>Initial Drop (via capsh at entrypoint)</h4>
+    <div class="capability-list">
+      <code>cap_sys_admin</code>
+      <code>cap_sys_ptrace</code>
+      <code>cap_net_raw</code>
+      <code>cap_dac_override</code>
+      <code>cap_sys_chroot</code>
+      <code>cap_fsetid</code>
+      <code>cap_setfcap</code>
+      <code>cap_mknod</code>
+      <code>cap_audit_write</code>
+      <code>cap_net_bind_service</code>
+    </div>
+
+    <h4>During setpriv Step-Down</h4>
+    <div class="capability-list">
+      <code>cap_setuid</code>
+      <code>cap_setgid</code>
+      <code>cap_fowner</code>
+      <code>cap_chown</code>
+      <code>cap_kill</code>
+    </div>
+
+    <p><strong>Fail-closed behavior:</strong> Supervisor retains <code>CAP_SETPCAP</code> to clear bounding set. Spawn aborts unless bounding set ends up empty.</p>
+
+    <pre class="code-block"># Strict mode - refuse to start if caps can't be dropped
+NEMOCLAW_REQUIRE_CAP_DROP=1</pre>
+    <p class="citation">Source: NVIDIA OpenShell Security Documentation</p>
+  </div>
+
+  <!-- Policy Engine -->
+  <div class="tech-section">
+    <h3>7. Policy Engine Architecture</h3>
+    <p><strong>Core technology:</strong> Uses <strong>Open Policy Agent (OPA)</strong> for policy evaluation.</p>
+
+    <h4>Policy Proxy Functions</h4>
+    <ul>
+      <li>Destination rules evaluation</li>
+      <li>Binary identity verification</li>
+      <li>SSRF protection</li>
+      <li>TLS/L7 inspection</li>
+      <li>Credential injection</li>
+      <li>Inference interception</li>
+    </ul>
+
+    <h4>Binary Identification</h4>
+    <ul>
+      <li>Reads <code>/proc/&lt;pid&gt;/exe</code> for kernel-trusted path</li>
+      <li>Walks process tree for ancestors</li>
+      <li>Computes SHA256 hash on first use</li>
+    </ul>
+
+    <p><strong>Hot-reloadability:</strong></p>
+    <ul>
+      <li><span style="color: green;">✓</span> Network policy - hot-reloadable</li>
+      <li><span style="color: red;">✗</span> Filesystem/process policies - locked at creation</li>
+    </ul>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- Network Interception -->
+  <div class="tech-section">
+    <h3>8. Network Traffic Interception</h3>
+    <p>All sandbox egress flows through OpenShell's <strong>CONNECT proxy</strong>.</p>
+
+    <h4>Two Inspection Modes</h4>
+    <table>
+      <tr>
+        <th>Mode</th>
+        <th>Checks</th>
+        <th>Use Case</th>
+      </tr>
+      <tr>
+        <td><strong>L4-only</strong></td>
+        <td>Host, port, binary</td>
+        <td>Fast, minimal overhead</td>
+      </tr>
+      <tr>
+        <td><strong>L7 inspection</strong></td>
+        <td>Auto-detects/terminates TLS, evaluates HTTP method/path</td>
+        <td>Deep inspection</td>
+      </tr>
+    </table>
+
+    <h4>Protocol Options</h4>
+    <p><code>rest</code>, <code>websocket</code>, <code>json-rpc</code>, <code>mcp</code></p>
+
+    <h4>TLS Handling</h4>
+    <p>Proxy terminates TLS with sandbox's ephemeral CA for HTTP inspection.</p>
+
+    <h4>Host Wildcard Patterns</h4>
+    <pre class="code-block"># Single label wildcard
+*.example.com
+
+# Recursive wildcard
+**.example.com
+
+# Intra-label wildcard
+*-aiplatform.googleapis.com</pre>
+
+    <h4>L7 REST Policy Example</h4>
+    <pre class="code-block">protocol: rest
+rules:
+  - methods: [GET, POST]
+    paths: ["/api/**"]
+
+# Binary-scoped restriction
+binaries:
+  - /usr/bin/git</pre>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- CLI Architecture -->
+  <div class="tech-section">
+    <h3>9. OpenShell CLI Architecture</h3>
+    <p><strong>Language:</strong> Written in <strong>Rust</strong> (90.7% of codebase)</p>
+
+    <h4>Core Crates</h4>
+    <ul>
+      <li><code>openshell-cli</code> - Command-line interface</li>
+      <li><code>openshell-sandbox</code> - Sandbox management</li>
+      <li><code>openshell-policy</code> - Policy evaluation</li>
+      <li><code>openshell-supervisor-network</code> - Network supervision</li>
+      <li><code>openshell-supervisor-process</code> - Process supervision</li>
+      <li><code>openshell-gateway-interceptors</code> - Request interception</li>
+    </ul>
+
+    <h4>Compute Drivers</h4>
+    <ul>
+      <li><code>openshell-driver-docker</code></li>
+      <li><code>openshell-driver-podman</code></li>
+      <li><code>openshell-driver-kubernetes</code></li>
+      <li><code>openshell-driver-vm</code></li>
+    </ul>
+
+    <p>Gateway communicates with drivers via gRPC using <code>compute_driver.proto</code>.</p>
+    <p class="citation">Source: GitHub NVIDIA/OpenShell</p>
+  </div>
+
+  <!-- CLI Commands -->
+  <div class="tech-section">
+    <h3>10. OpenShell CLI Commands</h3>
+    <pre class="code-block"># Create sandbox with agent
+openshell sandbox create -- &lt;agent&gt;
+
+# Connect via SSH
+openshell sandbox connect [name]
+
+# List sandboxes
+openshell sandbox list
+
+# Apply policy
+openshell policy set &lt;name&gt; --policy file.yaml
+
+# Get current policy
+openshell policy get &lt;name&gt;
+
+# Configure inference
+openshell inference set --provider &lt;p&gt; --model &lt;m&gt;
+
+# Stream logs
+openshell logs [name] --tail
+
+# Terminal UI
+openshell term</pre>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- Sandbox Provisioning -->
+  <div class="tech-section">
+    <h3>11. Sandbox Provisioning Process</h3>
+    <ol>
+      <li><strong>Compute runtime starts</strong> workload with sandbox identity, callback endpoint, TLS material, image metadata</li>
+      <li><strong>Supervisor loads policy</strong> from local files or gateway</li>
+      <li><strong>Prepares isolation:</strong> filesystem access, process restrictions, network namespace routing, trust stores, credential resolution</li>
+      <li><strong>Starts policy proxy</strong> and local SSH server</li>
+      <li><strong>Opens supervisor session</strong> to gateway</li>
+      <li><strong>Launches agent command</strong> as restricted sandbox user</li>
+    </ol>
+    <p><strong>Key detail:</strong> Supervisor starts as root, prepares isolation, then agent child runs as unprivileged user with restrictions applied.</p>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- Three-Tier Model -->
+  <div class="tech-section">
+    <h3>12. Three-Tier Runtime Model</h3>
+    <table>
+      <tr>
+        <th>Tier</th>
+        <th>Components</th>
+        <th>Role</th>
+      </tr>
+      <tr>
+        <td><strong>Tier 1</strong></td>
+        <td>CLI / SDK / TUI</td>
+        <td>User interfaces</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 2</strong></td>
+        <td>Gateway</td>
+        <td>Authenticated control plane (API access, state, policy delivery)</td>
+      </tr>
+      <tr>
+        <td><strong>Tier 3</strong></td>
+        <td>Supervisor</td>
+        <td>Runs inside sandbox as local security boundary, launches agent as restricted child</td>
+      </tr>
+    </table>
+    <p>Communication: CLI/SDK → gRPC/HTTP → Gateway → Supervisor</p>
+    <p class="citation">Source: NVIDIA OpenShell Documentation</p>
+  </div>
+
+  <!-- Environment Variables -->
+  <div class="tech-section">
+    <h3>13. Security Environment Variables</h3>
+    <pre class="code-block"># Disable EC2 metadata access (SSRF protection)
+AWS_EC2_METADATA_DISABLED=true
+
+# Require capability drop or refuse to start
+NEMOCLAW_REQUIRE_CAP_DROP=1
+
+# Gateway bind to loopback only
+NEMOCLAW_GATEWAY_BIND_ADDRESS=127.0.0.1
+
+# Hardened PATH
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin</pre>
+    <p class="citation">Source: NVIDIA OpenShell Security Best Practices</p>
+  </div>
+
+  <!-- Installation -->
+  <div class="tech-section">
+    <h3>14. Installation Methods</h3>
+    <pre class="code-block"># Binary install
+curl -LsSf https://raw.githubusercontent.com/NVIDIA/OpenShell/main/install.sh | sh
+
+# PyPI install (requires uv)
+uv tool install -U openshell
+
+# Helm chart (experimental)
+helm install openshell oci://ghcr.io/nvidia/openshell/helm-chart</pre>
+    <p class="citation">Source: GitHub NVIDIA/OpenShell</p>
+  </div>
+
+  <footer class="lesson-footer">
+    <p>
+      <a href="0001-glossary.html">View Glossary</a> |
+      <a href="../lessons/0006-sandbox-technical-implementation.html">Back to Lesson 6</a> |
+      Last updated: 2026-07-22
+    </p>
+  </footer>
+</body>
+</html>

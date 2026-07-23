@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 8: Human-in-the-Loop Deep Dive</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+<h1>Lesson 8: Human-in-the-Loop Deep Dive</h1>
+
+<section id="introduction">
+    <p>Human-in-the-Loop (HITL) is one of the most critical safety mechanisms for AI agents. When an agent proposes actions that could have real-world consequences, HITL ensures a human can review, modify, or reject those actions before they execute. This lesson explores the complete HITL implementation in Deep Agents, from basic configuration to advanced integration patterns.</p>
+</section>
+
+<section id="what-is-hitl">
+    <h2>1. What is Human-in-the-Loop?</h2>
+
+    <h3>Definition and Purpose</h3>
+    <p>Human-in-the-Loop (HITL) is a middleware pattern that pauses agent execution when specific tool calls require human oversight. Instead of automatically executing every action the model proposes, HITL intercepts sensitive operations and waits for a human decision before proceeding.</p>
+
+    <p>The core workflow is:</p>
+    <ol>
+        <li>Agent proposes a tool call (e.g., "delete file X")</li>
+        <li>HITL middleware checks if this tool requires approval</li>
+        <li>If yes, execution pauses and the human is prompted</li>
+        <li>Human reviews and decides: approve, edit, reject, or respond</li>
+        <li>Execution resumes based on the decision</li>
+    </ol>
+
+    <h3>Why HITL Matters for AI Safety</h3>
+    <p>AI agents can take actions with irreversible consequences. Without HITL:</p>
+    <ul>
+        <li><strong>Data Loss:</strong> An agent could delete critical files or database records</li>
+        <li><strong>Security Breaches:</strong> Sensitive information could be sent to unauthorized recipients</li>
+        <li><strong>Financial Impact:</strong> Unauthorized transactions or API calls with cost implications</li>
+        <li><strong>Compliance Violations:</strong> Actions that violate regulatory requirements</li>
+        <li><strong>Reputation Damage:</strong> Sending incorrect communications to customers or partners</li>
+    </ul>
+
+    <p>HITL provides a safety net where humans maintain control over consequential decisions while still benefiting from AI automation for routine tasks.</p>
+
+    <h3>Types of Operations That Need Approval</h3>
+    <p>Deep Agents Code classifies the following as <strong>gated actions</strong> that benefit from HITL:</p>
+
+    <table border="1" cellpadding="8" cellspacing="0">
+        <thead>
+            <tr>
+                <th>Category</th>
+                <th>Examples</th>
+                <th>Risk Level</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>File Mutations</td>
+                <td><code>write_file</code>, <code>edit_file</code>, <code>delete</code></td>
+                <td>High</td>
+            </tr>
+            <tr>
+                <td>Shell Commands</td>
+                <td><code>execute</code>, <code>bash</code></td>
+                <td>Critical</td>
+            </tr>
+            <tr>
+                <td>Network Requests</td>
+                <td><code>web_search</code>, <code>fetch_url</code>, <code>http_request</code></td>
+                <td>Medium-High</td>
+            </tr>
+            <tr>
+                <td>Database Operations</td>
+                <td><code>execute_sql</code>, <code>db_write</code></td>
+                <td>Critical</td>
+            </tr>
+            <tr>
+                <td>Communications</td>
+                <td><code>send_email</code>, <code>send_slack</code>, <code>notify</code></td>
+                <td>High</td>
+            </tr>
+            <tr>
+                <td>Subagent Delegation</td>
+                <td><code>task</code>, <code>spawn_agent</code></td>
+                <td>Medium</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>Read-only tools like <code>ls</code>, <code>read_file</code>, <code>glob</code>, and <code>grep</code> typically run without prompting.</p>
+</section>
+
+<section id="deepagents-implementation">
+    <h2>2. Deep Agents Implementation</h2>
+
+    <h3>HumanInTheLoopMiddleware Class</h3>
+    <p>The <code>HumanInTheLoopMiddleware</code> is the core component that intercepts tool calls and manages the approval flow. It integrates with LangGraph's interrupt mechanism to pause and resume execution.</p>
+
+    <pre><code class="language-python">from langchain.agents import create_agent
+from langchain.agents.middleware import HumanInTheLoopMiddleware
+from langgraph.checkpoint.memory import InMemorySaver
+
+
+def read_email_tool(email_id: str) -> str:
+    """Read an email by its ID."""
+    return f"Email content for ID: {email_id}"
+
+
+def send_email_tool(recipient: str, subject: str, body: str) -> str:
+    """Send an email to a recipient."""
+    return f"Email sent to {recipient} with subject '{subject}'"
+
+
+def delete_file_tool(path: str) -> str:
+    """Delete a file from the filesystem."""
+    return f"Deleted {path}"
+
+
+# Create agent with HITL middleware
+agent = create_agent(
+    model="anthropic:claude-sonnet-4-6",
+    tools=[read_email_tool, send_email_tool, delete_file_tool],
+    middleware=[
+        HumanInTheLoopMiddleware(
+            interrupt_on={
+                # All decisions allowed (approve, edit, reject, respond)
+                "send_email_tool": True,
+
+                # Only approve or reject, no editing
+                "delete_file_tool": {"allowed_decisions": ["approve", "reject"]},
+
+                # No approval needed for read operations
+                "read_email_tool": False,
+            },
+            description_prefix="Tool execution pending approval",
+        ),
+    ],
+    # REQUIRED: Checkpointer for state persistence across interrupts
+    checkpointer=InMemorySaver(),
+)</code></pre>
+
+    <h3>Configuration Options</h3>
+    <p>The <code>interrupt_on</code> parameter accepts three value types:</p>
+
+    <table border="1" cellpadding="8" cellspacing="0">
+        <thead>
+            <tr>
+                <th>Value</th>
+                <th>Behavior</th>
+                <th>Use Case</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>True</code></td>
+                <td>Enable interrupts with all decisions (approve, edit, reject, respond)</td>
+                <td>High-risk operations needing full control</td>
+            </tr>
+            <tr>
+                <td><code>False</code></td>
+                <td>Disable interrupts, auto-approve</td>
+                <td>Safe read-only operations</td>
+            </tr>
+            <tr>
+                <td><code>InterruptOnConfig</code></td>
+                <td>Custom configuration with allowed_decisions, when predicate, description</td>
+                <td>Fine-grained control</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h4>InterruptOnConfig Options</h4>
+    <pre><code class="language-python">interrupt_on = {
+    "critical_tool": {
+        # Which decisions the reviewer can make
+        "allowed_decisions": ["approve", "edit", "reject"],
+
+        # Custom description for the approval prompt
+        "description": "CRITICAL: This operation requires DBA approval",
+
+        # Optional predicate to conditionally interrupt
+        "when": lambda request: should_interrupt(request),
+    }
+}</code></pre>
+
+    <h3>Using with Deep Agents</h3>
+    <p>Deep Agents provides a streamlined <code>interrupt_on</code> parameter directly in <code>create_deep_agent</code>:</p>
+
+    <pre><code class="language-python">from langchain.tools import tool
+from deepagents import create_deep_agent
+from langgraph.checkpoint.memory import MemorySaver
+
+
+@tool
+def remove_file(path: str) -> str:
+    """Delete a file from the filesystem."""
+    return f"Deleted {path}"
+
+
+@tool
+def fetch_file(path: str) -> str:
+    """Read a file from the filesystem."""
+    return f"Contents of {path}"
+
+
+@tool
+def notify_email(to: str, subject: str, body: str) -> str:
+    """Send an email notification."""
+    return f"Sent email to {to}"
+
+
+# Checkpointer is REQUIRED for human-in-the-loop
+checkpointer = MemorySaver()
+
+agent = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    tools=[remove_file, fetch_file, notify_email],
+    interrupt_on={
+        "remove_file": True,  # All decisions allowed
+        "fetch_file": False,  # No interrupts needed
+        "notify_email": {"allowed_decisions": ["approve", "reject"]},  # No editing
+    },
+    checkpointer=checkpointer,  # Required!
+)</code></pre>
+
+    <h3>Custom Approval Callbacks</h3>
+    <p>For specialized workflows, you can implement custom HITL logic using the <code>interrupt()</code> primitive directly in your tools:</p>
+
+    <pre><code class="language-python">from langchain.tools import tool
+from langgraph.types import interrupt
+
+
+@tool(description="Request human approval before proceeding with an action.")
+def request_approval(action_description: str) -> str:
+    """Request human approval using the interrupt() primitive."""
+    # interrupt() pauses execution and returns the value passed to Command(resume=...)
+    approval = interrupt({
+        "type": "approval_request",
+        "action": action_description,
+        "message": f"Please approve or reject: {action_description}",
+    })
+
+    if approval.get("approved"):
+        return f"Action '{action_description}' was APPROVED. Proceeding..."
+    else:
+        reason = approval.get("reason", "No reason provided")
+        return f"Action '{action_description}' was REJECTED. Reason: {reason}"</code></pre>
+</section>
+
+<section id="approval-flow">
+    <h2>3. The Approval Flow</h2>
+
+    <h3>Sequence Diagram</h3>
+    <p>The following diagram shows the complete HITL approval flow:</p>
+
+    <div class="diagram-container">
+    <h4>HITL Approval Flow</h4>
+    <div class="mermaid">
+sequenceDiagram
+    participant User
+    participant Agent
+    participant HITL as HumanInTheLoopMiddleware
+    participant Tool
+    participant Checkpointer
+
+    User->>Agent: "invoke(message, config)"
+    Agent->>Agent: Generate response with tool calls
+    Agent->>HITL: Check tool calls against interrupt_on
+
+    alt Tool requires approval
+        HITL->>Checkpointer: Save graph state
+        HITL-->>User: Return GraphOutput with interrupts
+
+        Note over User: User reviews action_requests
+
+        User->>Agent: "invoke(Command(resume=decisions), config)"
+
+        alt Decision: approve
+            HITL->>Tool: Execute with original args
+            Tool-->>Agent: Tool result
+        else Decision: edit
+            HITL->>Tool: Execute with edited args
+            Tool-->>Agent: Tool result
+        else Decision: reject
+            HITL-->>Agent: Rejection ToolMessage
+        else Decision: respond
+            HITL-->>Agent: Human response as ToolMessage
+        end
+    else Tool auto-approved
+        HITL->>Tool: Execute immediately
+        Tool-->>Agent: Tool result
+    end
+
+    Agent-->>User: Final result
+    </div>
+    </div>
+
+    <h3>User Prompt Format</h3>
+    <p>When an interrupt is triggered, the result contains structured information for the reviewer:</p>
+
+    <pre><code class="language-python"># Check for interrupts in the result
+result = agent.invoke(
+    {"messages": [{"role": "user", "content": "Delete temp.txt"}]},
+    config=config,
+    version="v2",
+)
+
+if result.interrupts:
+    interrupt_value = result.interrupts[0].value
+
+    # action_requests: List of pending tool calls
+    action_requests = interrupt_value["action_requests"]
+    # [
+    #     {
+    #         "name": "delete_file",
+    #         "args": {"path": "temp.txt"},
+    #         "description": "Tool execution pending approval..."
+    #     }
+    # ]
+
+    # review_configs: Allowed decisions per tool
+    review_configs = interrupt_value["review_configs"]
+    # [
+    #     {
+    #         "action_name": "delete_file",
+    #         "allowed_decisions": ["approve", "reject"]
+    #     }
+    # ]</code></pre>
+
+    <h3>Response Options</h3>
+    <p>The four decision types and their effects:</p>
+
+    <table border="1" cellpadding="8" cellspacing="0">
+        <thead>
+            <tr>
+                <th>Decision</th>
+                <th>Tool Executed?</th>
+                <th>Result to Agent</th>
+                <th>Use Case</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>approve</code></td>
+                <td>Yes, with original args</td>
+                <td>Actual tool result</td>
+                <td>Action is correct as proposed</td>
+            </tr>
+            <tr>
+                <td><code>edit</code></td>
+                <td>Yes, with modified args</td>
+                <td>Actual tool result</td>
+                <td>Fix recipient, path, or parameters</td>
+            </tr>
+            <tr>
+                <td><code>reject</code></td>
+                <td>No</td>
+                <td>Rejection feedback message</td>
+                <td>Deny the action, explain why</td>
+            </tr>
+            <tr>
+                <td><code>respond</code></td>
+                <td>No</td>
+                <td>Human's message as tool result</td>
+                <td>"Ask user" style tools only</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h4>Decision Examples</h4>
+    <pre><code class="language-python">from langgraph.types import Command
+
+# Approve: Execute as proposed
+decisions = [{"type": "approve"}]
+
+# Edit: Modify arguments before execution
+decisions = [{
+    "type": "edit",
+    "edited_action": {
+        "name": "send_email",
+        "args": {
+            "to": "team@company.com",  # Changed from everyone@company.com
+            "subject": "Weekly Update",
+            "body": "..."
+        }
+    }
+}]
+
+# Reject: Deny with feedback
+decisions = [{
+    "type": "reject",
+    "message": "User rejected deleting this file. Do not retry deletion. Ask which file to archive instead."
+}]
+
+# Respond: For ask_user style tools
+decisions = [{
+    "type": "respond",
+    "message": "The preferred color is blue."
+}]
+
+# Resume execution with decisions
+result = agent.invoke(
+    Command(resume={"decisions": decisions}),
+    config=config,  # Same thread_id!
+    version="v2",
+)</code></pre>
+
+    <h3>Handling Multiple Tool Calls</h3>
+    <p>When the agent proposes multiple tools requiring approval, all are batched together:</p>
+
+    <pre><code class="language-python">result = agent.invoke(
+    {"messages": [{
+        "role": "user",
+        "content": "Delete temp.txt and send an email to admin@example.com"
+    }]},
+    config=config,
+    version="v2",
+)
+
+if result.interrupts:
+    action_requests = result.interrupts[0].value["action_requests"]
+
+    # Two tools need approval - provide decisions in same order
+    assert len(action_requests) == 2
+
+    decisions = [
+        {"type": "approve"},  # First: delete_file
+        {"type": "reject", "message": "Do not send email without manager approval."}  # Second: send_email
+    ]
+
+    result = agent.invoke(
+        Command(resume={"decisions": decisions}),
+        config=config,
+        version="v2",
+    )</code></pre>
+
+    <h3>Timeout Handling</h3>
+    <p>HITL leverages LangGraph's checkpointing for persistence, meaning execution can wait indefinitely for human input. For production systems, implement timeout logic in your application layer:</p>
+
+    <pre><code class="language-python">import asyncio
+from datetime import datetime, timedelta
+
+async def invoke_with_timeout(agent, input_data, config, timeout_seconds=300):
+    """Invoke agent with timeout for human approval."""
+    result = agent.invoke(input_data, config=config, version="v2")
+
+    if result.interrupts:
+        start_time = datetime.now()
+        deadline = start_time + timedelta(seconds=timeout_seconds)
+
+        # Poll for human decision (in production, use webhooks/callbacks)
+        while datetime.now() < deadline:
+            decision = await get_human_decision(result.interrupts)
+            if decision:
+                return agent.invoke(
+                    Command(resume={"decisions": decision}),
+                    config=config,
+                    version="v2",
+                )
+            await asyncio.sleep(5)  # Check every 5 seconds
+
+        # Timeout: auto-reject with explanation
+        auto_reject = [
+            {"type": "reject", "message": "Approval timeout. Action rejected automatically."}
+            for _ in result.interrupts[0].value["action_requests"]
+        ]
+        return agent.invoke(
+            Command(resume={"decisions": auto_reject}),
+            config=config,
+            version="v2",
+        )
+
+    return result</code></pre>
+</section>
+
+<section id="pattern-matching">
+    <h2>4. Conditional Interrupts and Pattern Matching</h2>
+
+    <h3>How Conditional Interrupts Work</h3>
+    <p>Instead of interrupting every call to a tool, you can use a <code>when</code> predicate to interrupt only specific calls based on their arguments. The predicate receives a <code>ToolCallRequest</code> and returns <code>True</code> to interrupt or <code>False</code> to auto-approve.</p>
+
+    <pre><code class="language-python">from deepagents import create_deep_agent
+from langchain.agents.middleware import ToolCallRequest
+from langgraph.checkpoint.memory import MemorySaver
+
+
+def writes_outside_workspace(request: ToolCallRequest) -> bool:
+    """Pause writes to paths outside the workspace directory."""
+    path = request.tool_call["args"].get("file_path", "")
+    return not path.startswith("/workspace/")
+
+
+def is_destructive_sql(request: ToolCallRequest) -> bool:
+    """Pause SQL that modifies data."""
+    query = request.tool_call["args"].get("query", "").upper()
+    destructive_keywords = ["DELETE", "DROP", "TRUNCATE", "UPDATE", "INSERT"]
+    return any(keyword in query for keyword in destructive_keywords)
+
+
+agent = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    interrupt_on={
+        "write_file": {
+            "allowed_decisions": ["approve", "edit", "reject"],
+            "when": writes_outside_workspace,  # Only interrupt writes outside /workspace/
+        },
+        "execute_sql": {
+            "allowed_decisions": ["approve", "reject"],
+            "when": is_destructive_sql,  # Only interrupt non-SELECT queries
+        },
+    },
+    checkpointer=MemorySaver(),
+)</code></pre>
+
+    <h3>Pattern Examples for Common Scenarios</h3>
+
+    <h4>File Path Patterns</h4>
+    <pre><code class="language-python">import fnmatch
+
+# Interrupt writes to sensitive paths
+SENSITIVE_PATTERNS = [
+    "**/.env*",
+    "**/.git/**",
+    "**/secrets/**",
+    "**/config/*.json",
+    "**/.github/workflows/*",
+]
+
+def is_sensitive_path(request: ToolCallRequest) -> bool:
+    """Interrupt writes to sensitive file paths."""
+    path = request.tool_call["args"].get("path", "")
+    return any(fnmatch.fnmatch(path, pattern) for pattern in SENSITIVE_PATTERNS)</code></pre>
+
+    <h4>Email Domain Patterns</h4>
+    <pre><code class="language-python"># Auto-approve internal emails, interrupt external
+INTERNAL_DOMAINS = ["@company.com", "@company.internal"]
+
+def is_external_email(request: ToolCallRequest) -> bool:
+    """Interrupt emails to external recipients."""
+    recipient = request.tool_call["args"].get("to", "")
+    return not any(domain in recipient for domain in INTERNAL_DOMAINS)</code></pre>
+
+    <h4>Cost-Based Patterns</h4>
+    <pre><code class="language-python"># Interrupt API calls above cost threshold
+def exceeds_cost_threshold(request: ToolCallRequest) -> bool:
+    """Interrupt expensive API operations."""
+    args = request.tool_call["args"]
+
+    # Example: interrupt large batch operations
+    if "batch_size" in args and args["batch_size"] > 100:
+        return True
+
+    # Example: interrupt requests to paid APIs
+    if args.get("api_tier") == "premium":
+        return True
+
+    return False</code></pre>
+
+    <h3>Approval Modes in Deep Agents Code</h3>
+    <p>Deep Agents Code provides three approval modes for interactive sessions:</p>
+
+    <table border="1" cellpadding="8" cellspacing="0">
+        <thead>
+            <tr>
+                <th>Mode</th>
+                <th>Behavior</th>
+                <th>Enable</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Manual</strong> (default)</td>
+                <td>Asks for approval before every gated action</td>
+                <td>Default behavior</td>
+            </tr>
+            <tr>
+                <td><strong>Auto</strong></td>
+                <td>Auto-approves routine actions; model reviews uncertain ones; falls back to human after repeated denials</td>
+                <td><code>dcode -y</code> or <code>DEEPAGENTS_CODE_EXPERIMENTAL=1</code></td>
+            </tr>
+            <tr>
+                <td><strong>YOLO</strong></td>
+                <td>Runs all gated actions without any review</td>
+                <td><code>dcode --yolo</code></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p>Toggle between Manual and Auto mid-session with <code>Shift+Tab</code> or <code>Ctrl+T</code>.</p>
+</section>
+
+<section id="openshell-integration">
+    <h2>5. Integration with OpenShell and NemoClaw</h2>
+
+    <h3>How HITL Works with Sandbox</h3>
+    <p>NemoClaw (the OpenShell sandbox) implements a <strong>deny-by-default</strong> approach that complements HITL:</p>
+
+    <ul>
+        <li>When the agent reaches an unlisted network endpoint, OpenShell blocks the request</li>
+        <li>The operator can approve or deny requests in real-time through the gateway interface</li>
+        <li>Approved endpoints are merged into the sandbox's policy as durable revisions</li>
+        <li>Policy resets to baseline when the sandbox is recreated</li>
+    </ul>
+
+    <h3>Five Security Layers</h3>
+    <p>NemoClaw enforces security across multiple protection layers:</p>
+
+    <table border="1" cellpadding="8" cellspacing="0">
+        <thead>
+            <tr>
+                <th>Layer</th>
+                <th>Protection Focus</th>
+                <th>Runtime Changeable</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Network</td>
+                <td>Unauthorized connections, data exfiltration</td>
+                <td>Yes (via policy or approval)</td>
+            </tr>
+            <tr>
+                <td>Filesystem</td>
+                <td>Binary tampering, credential theft</td>
+                <td>No (requires sandbox recreation)</td>
+            </tr>
+            <tr>
+                <td>Process</td>
+                <td>Privilege escalation, syscall abuse</td>
+                <td>No (requires sandbox recreation)</td>
+            </tr>
+            <tr>
+                <td>Gateway Auth</td>
+                <td>Unauthorized device/client access</td>
+                <td>No (set at build time)</td>
+            </tr>
+            <tr>
+                <td>Inference</td>
+                <td>Credential exposure, unauthorized model access</td>
+                <td>Yes</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>Policy Engine + HITL Together</h3>
+    <p>The Policy Engine provides binary-scoped endpoint rules that work alongside HITL:</p>
+
+    <pre><code class="language-yaml"># Example policy entry
+- endpoint: "api.example.com"
+  port: 443
+  binaries:
+    - path: "/usr/bin/curl"
+      sha256: "abc123..."
+  protocol: rest
+  rules:
+    - method: GET
+      path: "/api/v1/read/*"
+    - method: POST
+      path: "/api/v1/safe-action"</code></pre>
+
+    <p>Key Policy Engine features:</p>
+    <ul>
+        <li><strong>Binary-Scoped Rules:</strong> Each network policy entry restricts which executables can reach endpoints using SHA256 hashes</li>
+        <li><strong>Path-Scoped HTTP Rules:</strong> Restrict HTTP methods and URL paths for fine-grained control</li>
+        <li><strong>L4 vs L7 Inspection:</strong> Configure inspection depth based on the <code>protocol</code> field</li>
+    </ul>
+
+    <h3>Administrative Scope Approval</h3>
+    <p>NemoClaw auto-approves only limited scopes (<code>operator.pairing</code>, <code>operator.read</code>, <code>operator.write</code>) and <strong>never auto-approves</strong> <code>operator.admin</code>:</p>
+
+    <pre><code class="language-bash"># List pending requests
+openclaw devices list --json
+
+# Verify the requestId, client, device, and scopes
+# Then approve explicitly
+openclaw devices approve &lt;requestId&gt;</code></pre>
+
+    <h3>Audit Logging</h3>
+    <p>OpenShell provides comprehensive audit capabilities:</p>
+
+    <h4>Memory Secret Scanner</h4>
+    <p>A plugin blocks agents from writing secrets to persistent memory files, covering 14 high-confidence secret patterns including provider API keys.</p>
+
+    <h4>CLI Secret Redaction</h4>
+    <p>The CLI automatically redacts secret patterns (API keys, bearer tokens, provider credentials) from command output and error messages.</p>
+
+    <h4>Security Audit</h4>
+    <pre><code class="language-bash"># View suppressed security findings with rationale
+openclaw security audit --json | jq '.suppressedFindings'</code></pre>
+</section>
+
+<section id="best-practices">
+    <h2>6. Best Practices</h2>
+
+    <h3>What to Always Require Approval For</h3>
+    <div style="background-color: #fff3cd; padding: 15px; border-radius: 5px; margin: 10px 0;">
+        <strong>CRITICAL - Always require approval:</strong>
+        <ul>
+            <li>File deletion operations (<code>delete</code>, <code>rm</code>, <code>unlink</code>)</li>
+            <li>Database mutations (<code>DELETE</code>, <code>DROP</code>, <code>TRUNCATE</code>, <code>UPDATE</code>)</li>
+            <li>External communications (email, Slack, SMS, webhooks)</li>
+            <li>Financial transactions (payments, transfers, refunds)</li>
+            <li>Credential operations (create/rotate keys, change permissions)</li>
+            <li>Infrastructure changes (deploy, scale, terminate)</li>
+            <li>Git operations that modify history (<code>push --force</code>, <code>rebase</code>)</li>
+        </ul>
+    </div>
+
+    <h3>Safe Auto-Approve Patterns</h3>
+    <pre><code class="language-python">interrupt_on = {
+    # Safe to auto-approve
+    "read_file": False,
+    "list_directory": False,
+    "search_code": False,
+    "get_status": False,
+
+    # Conditionally approve based on scope
+    "write_file": {
+        "allowed_decisions": ["approve", "edit", "reject"],
+        "when": lambda r: not r.tool_call["args"].get("path", "").startswith("/workspace/")
+    },
+
+    # Approve internal, interrupt external
+    "send_notification": {
+        "allowed_decisions": ["approve", "reject"],
+        "when": lambda r: r.tool_call["args"].get("channel") not in ["#general", "#team"]
+    },
+}</code></pre>
+
+    <h3>Rejection Message Guidelines</h3>
+    <p>When rejecting an action, provide clear guidance:</p>
+
+    <pre><code class="language-python"># BAD: Vague rejection
+{"type": "reject", "message": "No."}
+
+# GOOD: Specific rejection with guidance
+{"type": "reject", "message": "User rejected deleting production database. Do not retry deletion. Instead, ask which test database to clean up."}
+
+# GOOD: Rejection with alternative
+{"type": "reject", "message": "Cannot send email to all@company.com. Please send to team-leads@company.com instead."}</code></pre>
+
+    <h3>Checkpointer Selection</h3>
+    <table border="1" cellpadding="8" cellspacing="0">
+        <thead>
+            <tr>
+                <th>Environment</th>
+                <th>Recommended Checkpointer</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Development/Testing</td>
+                <td><code>InMemorySaver</code> or <code>MemorySaver</code></td>
+            </tr>
+            <tr>
+                <td>Production (PostgreSQL)</td>
+                <td><code>AsyncPostgresSaver</code></td>
+            </tr>
+            <tr>
+                <td>Production (MongoDB)</td>
+                <td><code>MongoDBSaver</code></td>
+            </tr>
+            <tr>
+                <td>Serverless</td>
+                <td><code>DynamoDBSaver</code> or <code>CosmosDBSaver</code></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>Production HITL Configuration</h3>
+    <pre><code class="language-python">from deepagents import create_deep_agent, FilesystemPermission
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+import os
+
+
+async def create_production_agent():
+    # Use persistent checkpointer for production
+    checkpointer = AsyncPostgresSaver.from_conn_string(
+        os.environ["DATABASE_URL"]
+    )
+    await checkpointer.setup()
+
+    agent = create_deep_agent(
+        model="anthropic:claude-sonnet-4-6",
+        tools=[...],
+        interrupt_on={
+            # Explicit allow-list approach
+            "execute_shell": True,
+            "write_file": {"when": is_sensitive_path},
+            "send_email": True,
+            "execute_sql": {"when": is_destructive_sql},
+            "deploy": True,
+        },
+        # Filesystem permission interrupts
+        permissions=[
+            FilesystemPermission(
+                operations=["write"],
+                paths=["/secrets/**", "**/.env*"],
+                mode="interrupt",  # Trigger HITL for these paths
+            ),
+        ],
+        checkpointer=checkpointer,
+    )
+
+    return agent</code></pre>
+</section>
+
+<section id="complete-example">
+    <h2>Complete Working Example</h2>
+
+    <pre><code class="language-python">"""
+Complete Human-in-the-Loop Example
+Demonstrates file operations with approval workflow
+"""
+from langchain.tools import tool
+from deepagents import create_deep_agent
+from langchain.agents.middleware import ToolCallRequest
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
+import uuid
+
+
+# Define tools
+@tool
+def read_file(path: str) -> str:
+    """Read contents of a file."""
+    return f"[Contents of {path}]"
+
+
+@tool
+def write_file(path: str, content: str) -> str:
+    """Write content to a file."""
+    return f"Successfully wrote {len(content)} bytes to {path}"
+
+
+@tool
+def delete_file(path: str) -> str:
+    """Delete a file from the filesystem."""
+    return f"Deleted {path}"
+
+
+@tool
+def send_email(to: str, subject: str, body: str) -> str:
+    """Send an email."""
+    return f"Email sent to {to}"
+
+
+# Conditional interrupt predicates
+def is_protected_path(request: ToolCallRequest) -> bool:
+    """Interrupt writes to protected directories."""
+    path = request.tool_call["args"].get("path", "")
+    protected = ["/etc/", "/system/", "/.env", "/secrets/"]
+    return any(p in path for p in protected)
+
+
+def is_external_recipient(request: ToolCallRequest) -> bool:
+    """Interrupt emails to external addresses."""
+    to = request.tool_call["args"].get("to", "")
+    return "@mycompany.com" not in to
+
+
+# Create agent
+checkpointer = MemorySaver()
+
+agent = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    tools=[read_file, write_file, delete_file, send_email],
+    interrupt_on={
+        "read_file": False,  # Always auto-approve reads
+        "write_file": {
+            "allowed_decisions": ["approve", "edit", "reject"],
+            "when": is_protected_path,
+        },
+        "delete_file": {
+            "allowed_decisions": ["approve", "reject"],
+            # No 'when' - always require approval for deletes
+        },
+        "send_email": {
+            "allowed_decisions": ["approve", "edit", "reject"],
+            "when": is_external_recipient,
+        },
+    },
+    checkpointer=checkpointer,
+)
+
+
+def run_with_approval():
+    """Demonstrate the approval workflow."""
+    thread_id = str(uuid.uuid4())
+    config = {"configurable": {"thread_id": thread_id}}
+
+    # User request that will trigger approval
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "Delete the file /tmp/old_data.txt"}]},
+        config=config,
+        version="v2",
+    )
+
+    # Check for interrupts
+    if result.interrupts:
+        interrupt_value = result.interrupts[0].value
+        action_requests = interrupt_value["action_requests"]
+        review_configs = interrupt_value["review_configs"]
+
+        print("=== APPROVAL REQUIRED ===")
+        for i, action in enumerate(action_requests):
+            config_for_action = review_configs[i]
+            print(f"Tool: {action['name']}")
+            print(f"Args: {action['args']}")
+            print(f"Allowed decisions: {config_for_action['allowed_decisions']}")
+
+        # Simulate user approval
+        user_decision = input("Enter decision (approve/reject): ").strip().lower()
+
+        if user_decision == "approve":
+            decisions = [{"type": "approve"}]
+        else:
+            reason = input("Rejection reason: ")
+            decisions = [{"type": "reject", "message": reason}]
+
+        # Resume with decision
+        result = agent.invoke(
+            Command(resume={"decisions": decisions}),
+            config=config,
+            version="v2",
+        )
+
+    # Print final result
+    print("\n=== FINAL RESULT ===")
+    print(result.value["messages"][-1].content)
+
+
+if __name__ == "__main__":
+    run_with_approval()</code></pre>
+</section>
+
+<section id="quiz">
+    <h2>Knowledge Check Quiz</h2>
+
+    <div style="background-color: #e7f3ff; padding: 20px; border-radius: 8px; margin: 20px 0;">
+        <h3>Question 1</h3>
+        <p>What component is REQUIRED when using HumanInTheLoopMiddleware?</p>
+        <ol type="A">
+            <li>A vector database</li>
+            <li>A checkpointer for state persistence</li>
+            <li>An API key for the approval service</li>
+            <li>A webhook endpoint</li>
+        </ol>
+        <details>
+            <summary>Show Answer</summary>
+            <p><strong>B. A checkpointer for state persistence</strong></p>
+            <p>HITL requires a checkpointer (like <code>InMemorySaver</code> or <code>AsyncPostgresSaver</code>) to persist the graph state across interrupts. Without it, the agent cannot pause and resume execution.</p>
+        </details>
+    </div>
+
+    <div style="background-color: #e7f3ff; padding: 20px; border-radius: 8px; margin: 20px 0;">
+        <h3>Question 2</h3>
+        <p>What is the difference between the <code>reject</code> and <code>respond</code> decision types?</p>
+        <ol type="A">
+            <li>They are identical and can be used interchangeably</li>
+            <li><code>reject</code> denies the action with feedback; <code>respond</code> returns the human's message as a successful tool result</li>
+            <li><code>respond</code> is only for error handling</li>
+            <li><code>reject</code> requires a reason while <code>respond</code> does not</li>
+        </ol>
+        <details>
+            <summary>Show Answer</summary>
+            <p><strong>B. <code>reject</code> denies the action with feedback; <code>respond</code> returns the human's message as a successful tool result</strong></p>
+            <p>Use <code>reject</code> when denying a proposed action. Use <code>respond</code> only for "ask user" style tools where the human's reply IS the tool result. Using <code>respond</code> to deny side-effecting tools is incorrect because the model treats it as successful execution.</p>
+        </details>
+    </div>
+
+    <div style="background-color: #e7f3ff; padding: 20px; border-radius: 8px; margin: 20px 0;">
+        <h3>Question 3</h3>
+        <p>When using a <code>when</code> predicate in <code>InterruptOnConfig</code>, what does returning <code>False</code> mean?</p>
+        <ol type="A">
+            <li>The tool call is rejected</li>
+            <li>The tool call is auto-approved without interrupting</li>
+            <li>The tool call fails with an error</li>
+            <li>The tool call requires additional authentication</li>
+        </ol>
+        <details>
+            <summary>Show Answer</summary>
+            <p><strong>B. The tool call is auto-approved without interrupting</strong></p>
+            <p>The <code>when</code> predicate returns <code>True</code> to interrupt (require human review) or <code>False</code> to auto-approve (execute immediately without pausing). This enables conditional interrupts based on the tool's arguments.</p>
+        </details>
+    </div>
+
+    <div style="background-color: #e7f3ff; padding: 20px; border-radius: 8px; margin: 20px 0;">
+        <h3>Question 4</h3>
+        <p>In NemoClaw's security model, which scope is NEVER auto-approved?</p>
+        <ol type="A">
+            <li><code>operator.read</code></li>
+            <li><code>operator.write</code></li>
+            <li><code>operator.admin</code></li>
+            <li><code>operator.pairing</code></li>
+        </ol>
+        <details>
+            <summary>Show Answer</summary>
+            <p><strong>C. <code>operator.admin</code></strong></p>
+            <p>NemoClaw auto-approves only limited scopes (<code>operator.pairing</code>, <code>operator.read</code>, <code>operator.write</code>) and never auto-approves <code>operator.admin</code>. Administrative operations require explicit manual approval via <code>openclaw devices approve &lt;requestId&gt;</code>.</p>
+        </details>
+    </div>
+
+    <div style="background-color: #e7f3ff; padding: 20px; border-radius: 8px; margin: 20px 0;">
+        <h3>Question 5</h3>
+        <p>When multiple tool calls require approval simultaneously, how should decisions be provided?</p>
+        <ol type="A">
+            <li>One decision that applies to all tools</li>
+            <li>Separate API calls for each tool</li>
+            <li>A list of decisions in the same order as the action_requests</li>
+            <li>A dictionary mapping tool names to decisions</li>
+        </ol>
+        <details>
+            <summary>Show Answer</summary>
+            <p><strong>C. A list of decisions in the same order as the action_requests</strong></p>
+            <p>When resuming with <code>Command(resume={"decisions": [...]})</code>, the decisions list must contain one decision per action_request, in the same order they appear in the interrupt. Each action can have a different decision type.</p>
+        </details>
+    </div>
+</section>
+
+<section id="summary">
+    <h2>Summary</h2>
+    <ul>
+        <li><strong>HITL</strong> pauses agent execution for human review of sensitive operations</li>
+        <li><strong>Four decision types:</strong> approve, edit, reject, respond - each with specific use cases</li>
+        <li><strong>Checkpointer required:</strong> State persistence enables pause/resume across interrupts</li>
+        <li><strong>Conditional interrupts:</strong> Use <code>when</code> predicates to interrupt only specific calls</li>
+        <li><strong>Sandbox integration:</strong> HITL complements network/filesystem policies for defense in depth</li>
+        <li><strong>Best practices:</strong> Always require approval for destructive, external, and financial operations</li>
+    </ul>
+</section>
+
+<section id="next-steps">
+    <h2>Next Steps</h2>
+    <ul>
+        <li>Lesson 9: Memory and Context Management</li>
+        <li>Lesson 10: Multi-Agent Orchestration</li>
+        <li>Lesson 11: Production Deployment Patterns</li>
+    </ul>
+</section>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0003-deepagents-code-reference.html">DeepAgents Code Reference</a></li>
+    </ul>
+  </div>
+
+  </article>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0007'),
+      getLesson('0009')
+    );
+  </script>
+</body>
+</html>

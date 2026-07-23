@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 6: How the Sandbox is Technically Made</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+<h1>Lesson 6: How the Sandbox is Technically Made</h1>
+
+<p>This lesson provides a deep technical dive into OpenShell's sandbox architecture, exploring the multiple layers of Linux kernel security features that create a defense-in-depth isolation model for AI agent execution.</p>
+
+<h2>1. Container Technology Foundation</h2>
+
+<h3>1.1 Runtime Options</h3>
+
+<p>OpenShell supports multiple container runtimes through configurable compute drivers:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Driver</th>
+      <th>Use Case</th>
+      <th>Isolation Level</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Docker</td>
+      <td>Local development, standard deployments</td>
+      <td>Container-level</td>
+    </tr>
+    <tr>
+      <td>Podman</td>
+      <td>Rootless containers, CI/CD pipelines</td>
+      <td>Container-level</td>
+    </tr>
+    <tr>
+      <td>MicroVM</td>
+      <td>High-security workloads</td>
+      <td>Hardware-virtualized</td>
+    </tr>
+    <tr>
+      <td>Kubernetes</td>
+      <td>Production orchestration</td>
+      <td>Pod-level with securityContext</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Source:</strong> <a href="https://github.com/NVIDIA/OpenShell">NVIDIA OpenShell GitHub Repository</a></p>
+
+<h3>1.2 How OpenShell Differs from Standard Docker</h3>
+
+<p>While OpenShell uses Docker as a compute driver, it adds several security layers that standard Docker containers lack:</p>
+
+<ul>
+  <li><strong>Landlock LSM enforcement</strong> - Kernel-level filesystem restrictions beyond container mounts</li>
+  <li><strong>Gateway-based network interception</strong> - All egress routed through policy engine</li>
+  <li><strong>Binary-scoped network policies</strong> - Rules apply per-executable, not per-container</li>
+  <li><strong>Aggressive capability dropping</strong> - Drops 15+ capabilities vs. Docker's default retention</li>
+  <li><strong>Build-time hardening</strong> - Compiler toolchains removed from runtime image</li>
+</ul>
+
+<pre><code class="language-bash"># Standard Docker run
+docker run -it ubuntu bash
+
+# OpenShell sandbox creation - adds multiple security layers automatically
+openshell sandbox create -- claude</code></pre>
+
+<h2>2. Linux Kernel Security Features</h2>
+
+<div class="diagram-container">
+<h4>Defense in Depth Stack</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Defense in Depth Stack"
+        A[Application Layer] --> B[Container Runtime]
+        B --> C[Seccomp-BPF]
+        C --> D[Landlock LSM]
+        D --> E[Linux Namespaces]
+        E --> F[Cgroups v2]
+        F --> G[Linux Kernel]
+    end
+
+    subgraph "Enforcement Points"
+        H[Network Gateway] -.-> A
+        I[Policy Engine] -.-> H
+        I -.-> D
+    end
+
+    style D fill:#ff9900,stroke:#333,stroke-width:2px
+    style C fill:#ff6600,stroke:#333,stroke-width:2px
+    style H fill:#0066ff,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<h3>2.1 Linux Namespaces</h3>
+
+<p>Namespaces provide process isolation by virtualizing system resources. OpenShell uses several namespace types:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Namespace</th>
+      <th>Isolates</th>
+      <th>OpenShell Usage</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>pid</code></td>
+      <td>Process IDs</td>
+      <td>Agent processes cannot see host PIDs</td>
+    </tr>
+    <tr>
+      <td><code>net</code></td>
+      <td>Network stack</td>
+      <td>All egress forced through gateway proxy</td>
+    </tr>
+    <tr>
+      <td><code>mnt</code></td>
+      <td>Mount points</td>
+      <td>Isolated filesystem view</td>
+    </tr>
+    <tr>
+      <td><code>user</code></td>
+      <td>User/group IDs</td>
+      <td>sandbox user isolation from host</td>
+    </tr>
+    <tr>
+      <td><code>uts</code></td>
+      <td>Hostname/domain</td>
+      <td>Isolated hostname per sandbox</td>
+    </tr>
+    <tr>
+      <td><code>ipc</code></td>
+      <td>IPC mechanisms</td>
+      <td>Isolated shared memory</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/">OpenClaw Security Documentation</a></p>
+
+<h3>2.2 Control Groups (cgroups)</h3>
+
+<p>Cgroups enforce resource limits to prevent denial-of-service attacks:</p>
+
+<pre><code class="language-bash"># OpenShell resource limits
+ulimit -u 512     # Maximum 512 processes (best-effort)
+ulimit -n 65536   # Maximum 65536 file descriptors</code></pre>
+
+<p>These limits prevent a compromised agent from:</p>
+<ul>
+  <li>Fork-bombing the host system</li>
+  <li>Exhausting file descriptor resources</li>
+  <li>Consuming excessive CPU/memory (when cgroup limits configured)</li>
+</ul>
+
+<h3>2.3 Seccomp-BPF (System Call Filtering)</h3>
+
+<p>Seccomp-BPF allows filtering system calls using Berkeley Packet Filter programs. OpenShell uses this to block dangerous syscalls:</p>
+
+<pre><code class="language-c">// Simplified seccomp filter structure
+struct seccomp_data {
+    int   nr;                   // System call number
+    __u32 arch;                 // Architecture (x86_64, arm64, etc.)
+    __u64 instruction_pointer;  // Where the call originated
+    __u64 args[6];              // Syscall arguments
+};
+
+// Filter return actions (in precedence order)
+SECCOMP_RET_KILL_PROCESS  // Terminate immediately
+SECCOMP_RET_KILL_THREAD   // Kill only calling thread
+SECCOMP_RET_TRAP          // Send SIGSYS signal
+SECCOMP_RET_ERRNO         // Return error, don't execute
+SECCOMP_RET_LOG           // Log and allow
+SECCOMP_RET_ALLOW         // Permit execution</code></pre>
+
+<p><strong>OpenShell Seccomp Configuration:</strong></p>
+<ul>
+  <li>Socket domain filtering enabled</li>
+  <li><code>no_new_privs</code> flag set via <code>prctl()</code></li>
+  <li>Enforcement order: namespace entry, privilege drop, Landlock, then seccomp</li>
+</ul>
+
+<p><strong>Source:</strong> <a href="https://man7.org/linux/man-pages/man2/seccomp.2.html">Linux seccomp(2) man page</a></p>
+
+<h3>2.4 Capabilities Dropping</h3>
+
+<p>Linux capabilities divide root privileges into distinct units. OpenShell aggressively drops capabilities using <code>capsh</code>:</p>
+
+<pre><code class="language-bash"># Initial capability drop (entrypoint)
+cap_sys_admin      # Mount, namespace manipulation
+cap_sys_ptrace     # Process tracing/debugging
+cap_net_raw        # Raw socket access
+cap_dac_override   # Bypass file permission checks
+cap_sys_chroot     # chroot() syscall
+cap_fsetid         # Set file SUID/SGID bits
+cap_setfcap        # Set file capabilities
+cap_mknod          # Create device nodes
+cap_audit_write    # Write to audit log
+cap_net_bind_service # Bind to ports < 1024
+
+# Additional drop during setpriv step-down
+cap_setuid         # Change UID
+cap_setgid         # Change GID
+cap_fowner         # Bypass file ownership checks
+cap_chown          # Change file ownership
+cap_kill           # Send signals to other processes</code></pre>
+
+<p>Setting <code>NEMOCLAW_REQUIRE_CAP_DROP=1</code> makes these drops fail-closed rather than best-effort.</p>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/">OpenClaw Security Documentation</a></p>
+
+<h2>3. Landlock LSM (Critical Section)</h2>
+
+<h3>3.1 What is Landlock?</h3>
+
+<p>Landlock is a <strong>stackable Linux Security Module (LSM)</strong> that enables unprivileged processes to create security sandboxes. Unlike traditional MAC systems (SELinux, AppArmor), Landlock allows applications to sandbox themselves without system administrator involvement.</p>
+
+<div class="diagram-container">
+<h4>Traditional vs Landlock Security Models</h4>
+<div class="mermaid">
+graph LR
+    subgraph "Traditional Security Models"
+        A[Application] --> B[SELinux/AppArmor]
+        B --> C[Kernel]
+        D[Admin Policy] --> B
+    end
+
+    subgraph "Landlock Model"
+        E[Application] --> F[Landlock Ruleset]
+        F --> G[Kernel LSM]
+        E -.->|Self-restricts| F
+    end
+
+    style F fill:#00aa00,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<p><strong>Key Properties:</strong></p>
+<ul>
+  <li><strong>Unprivileged</strong> - No root or CAP_SYS_ADMIN required</li>
+  <li><strong>Stackable</strong> - Up to 16 ruleset layers can be combined</li>
+  <li><strong>Permanent</strong> - Once enforced, restrictions cannot be removed, only tightened</li>
+  <li><strong>Inherited</strong> - Child processes inherit parent's Landlock domain</li>
+</ul>
+
+<p><strong>Source:</strong> <a href="https://docs.kernel.org/userspace-api/landlock.html">Linux Kernel Landlock Documentation</a></p>
+
+<h3>3.2 How Landlock Enforces Filesystem Restrictions</h3>
+
+<p>Landlock operates through three system calls:</p>
+
+<pre><code class="language-c">// Step 1: Create a ruleset defining what access rights to handle
+struct landlock_ruleset_attr ruleset_attr = {
+    .handled_access_fs =
+        LANDLOCK_ACCESS_FS_EXECUTE |
+        LANDLOCK_ACCESS_FS_WRITE_FILE |
+        LANDLOCK_ACCESS_FS_READ_FILE |
+        LANDLOCK_ACCESS_FS_READ_DIR |
+        LANDLOCK_ACCESS_FS_REMOVE_DIR |
+        LANDLOCK_ACCESS_FS_REMOVE_FILE |
+        LANDLOCK_ACCESS_FS_MAKE_CHAR |
+        LANDLOCK_ACCESS_FS_MAKE_DIR |
+        LANDLOCK_ACCESS_FS_MAKE_REG |
+        LANDLOCK_ACCESS_FS_MAKE_SOCK |
+        LANDLOCK_ACCESS_FS_MAKE_FIFO |
+        LANDLOCK_ACCESS_FS_MAKE_BLOCK |
+        LANDLOCK_ACCESS_FS_MAKE_SYM |
+        LANDLOCK_ACCESS_FS_REFER |
+        LANDLOCK_ACCESS_FS_TRUNCATE |
+        LANDLOCK_ACCESS_FS_IOCTL_DEV,
+};
+
+int ruleset_fd = landlock_create_ruleset(&ruleset_attr,
+                                          sizeof(ruleset_attr), 0);
+
+// Step 2: Add rules for specific paths
+struct landlock_path_beneath_attr path_beneath = {
+    .allowed_access = LANDLOCK_ACCESS_FS_READ_FILE |
+                      LANDLOCK_ACCESS_FS_READ_DIR,
+    .parent_fd = open("/usr", O_PATH | O_CLOEXEC),
+};
+landlock_add_rule(ruleset_fd, LANDLOCK_RULE_PATH_BENEATH,
+                  &path_beneath, 0);
+
+// Step 3: Enforce the ruleset (requires no_new_privs first)
+prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+landlock_restrict_self(ruleset_fd, 0);
+close(ruleset_fd);</code></pre>
+
+<h3>3.3 OpenShell's Landlock Configuration</h3>
+
+<p>OpenShell applies Landlock with a specific filesystem layout:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Path</th>
+      <th>Access</th>
+      <th>Purpose</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>/usr</code></td>
+      <td>Read-only</td>
+      <td>System binaries and libraries</td>
+    </tr>
+    <tr>
+      <td><code>/lib</code></td>
+      <td>Read-only</td>
+      <td>Shared libraries</td>
+    </tr>
+    <tr>
+      <td><code>/proc</code></td>
+      <td>Read-only</td>
+      <td>Process information</td>
+    </tr>
+    <tr>
+      <td><code>/dev/urandom</code></td>
+      <td>Read-only</td>
+      <td>Cryptographic randomness</td>
+    </tr>
+    <tr>
+      <td><code>/app</code></td>
+      <td>Read-only</td>
+      <td>Application code</td>
+    </tr>
+    <tr>
+      <td><code>/etc</code></td>
+      <td>Read-only</td>
+      <td>Configuration files</td>
+    </tr>
+    <tr>
+      <td><code>/var/log</code></td>
+      <td>Read-only</td>
+      <td>Log files (read for debugging)</td>
+    </tr>
+    <tr>
+      <td><code>/sandbox</code></td>
+      <td><strong>Writable</strong></td>
+      <td>Agent working directory</td>
+    </tr>
+    <tr>
+      <td><code>/tmp</code></td>
+      <td><strong>Writable</strong></td>
+      <td>Temporary files</td>
+    </tr>
+    <tr>
+      <td><code>/dev/null</code></td>
+      <td><strong>Writable</strong></td>
+      <td>Null device</td>
+    </tr>
+    <tr>
+      <td><code>/dev/pts</code></td>
+      <td><strong>Writable</strong></td>
+      <td>Pseudo-terminals</td>
+    </tr>
+  </tbody>
+</table>
+
+<pre><code class="language-yaml"># OpenShell Landlock configuration (conceptual)
+landlock:
+  compatibility: best_effort  # Falls back gracefully on older kernels
+
+  read_only:
+    - /usr
+    - /lib
+    - /proc
+    - /dev/urandom
+    - /app
+    - /etc
+    - /var/log
+
+  writable:
+    - /sandbox
+    - /tmp
+    - /dev/null
+    - /dev/pts</code></pre>
+
+<h3>3.4 Why Kernel-Level Enforcement Matters</h3>
+
+<p>Landlock enforcement happens inside the kernel, which provides critical security guarantees:</p>
+
+<ol>
+  <li><strong>Bypass-proof</strong> - Application code cannot disable or circumvent restrictions</li>
+  <li><strong>Race-free</strong> - No TOCTOU (time-of-check-time-of-use) vulnerabilities</li>
+  <li><strong>Universal</strong> - Applies to all access methods (direct syscalls, library calls, etc.)</li>
+  <li><strong>Inherited</strong> - Child processes automatically sandboxed</li>
+</ol>
+
+<p><strong>Important:</strong> Landlock layout changes require sandbox re-creation; they cannot be hot-reloaded at runtime.</p>
+
+<p><strong>Kernel Requirements:</strong></p>
+<ul>
+  <li>Minimum kernel: Linux 5.13</li>
+  <li>Build config: <code>CONFIG_SECURITY_LANDLOCK=y</code></li>
+  <li>Network rules: Requires kernel 5.18+ (ABI v4) for TCP, 6.8+ (ABI v10) for UDP</li>
+</ul>
+
+<pre><code class="language-bash"># Verify Landlock is active
+dmesg | grep landlock
+# Should show: "landlock: Up and running"
+
+# Check ABI version
+cat /sys/kernel/security/landlock/abi</code></pre>
+
+<p><strong>Source:</strong> <a href="https://landlock.io/">Landlock Official Documentation</a>, <a href="https://docs.kernel.org/userspace-api/landlock.html">Linux Kernel Documentation</a></p>
+
+<h2>4. Network Interception Architecture</h2>
+
+<h3>4.1 Gateway Proxy Model</h3>
+
+<p>OpenShell routes all sandbox egress through a CONNECT proxy gateway. This is enforced at the network namespace level - the sandbox has no direct internet access.</p>
+
+<div class="diagram-container">
+<h4>Gateway Proxy Model</h4>
+<div class="mermaid">
+sequenceDiagram
+    participant Agent as AI Agent
+    participant Gateway as OpenShell Gateway
+    participant Policy as Policy Engine
+    participant Target as External API
+
+    Agent->>Gateway: CONNECT api.github.com:443
+    Gateway->>Gateway: Read /proc/&lt;pid&gt;/exe
+    Gateway->>Gateway: Walk process tree
+    Gateway->>Gateway: Compute SHA256 of binary
+    Gateway->>Policy: Check policy for binary + destination
+
+    alt Policy Allows
+        Policy-->>Gateway: ALLOW (with inspection level)
+        Gateway->>Target: Forward request
+        Target-->>Gateway: Response
+        Gateway-->>Agent: Response
+    else Policy Denies
+        Policy-->>Gateway: DENY
+        Gateway-->>Agent: HTTP 403 + error JSON
+        Gateway->>Gateway: Log denial event
+    else Binary Hash Mismatch
+        Gateway-->>Agent: HTTP 403 (binary modified)
+    end
+</div>
+</div>
+
+<h3>4.2 Binary Identification and Verification</h3>
+
+<p>The gateway identifies calling binaries through kernel-trusted mechanisms:</p>
+
+<ol>
+  <li>Read <code>/proc/&lt;pid&gt;/exe</code> - Kernel-provided executable path (cannot be spoofed)</li>
+  <li>Walk process tree for ancestor binaries</li>
+  <li>Compute SHA256 hash of each binary on first use</li>
+  <li>Cache hash and verify on subsequent requests</li>
+  <li>Block if binary hash changes (detects runtime replacement attacks)</li>
+</ol>
+
+<pre><code class="language-bash"># Example: Agent process calls curl which makes HTTP request
+# Gateway sees:
+#   - Direct binary: /usr/bin/curl
+#   - Parent binary: /usr/bin/python3
+#   - Grandparent: /app/agent.py
+
+# Policy can specify rules for any ancestor in the chain</code></pre>
+
+<h3>4.3 Protocol Inspection Levels</h3>
+
+<p>OpenShell supports multiple protocol inspection depths:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Protocol</th>
+      <th>Inspection Level</th>
+      <th>What Gets Checked</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>none</code> (L4-only)</td>
+      <td>Transport</td>
+      <td>Host, port, binary only - TCP relayed without inspection</td>
+    </tr>
+    <tr>
+      <td><code>rest</code></td>
+      <td>HTTP</td>
+      <td>Auto-detects/terminates TLS, checks method and path</td>
+    </tr>
+    <tr>
+      <td><code>websocket</code></td>
+      <td>WebSocket</td>
+      <td>Matches upgrade requests, methods, paths</td>
+    </tr>
+    <tr>
+      <td><code>json-rpc</code></td>
+      <td>RPC</td>
+      <td>Parses JSON-RPC, matches method names</td>
+    </tr>
+    <tr>
+      <td><code>mcp</code></td>
+      <td>MCP Protocol</td>
+      <td>Matches tool names and parameter patterns</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>4.4 Implementation: eBPF vs iptables</h3>
+
+<p>OpenShell's network interception uses a <strong>gateway proxy model</strong> rather than kernel-level packet filtering:</p>
+
+<ul>
+  <li><strong>Not iptables-based</strong> - iptables can only filter at L3/L4, cannot inspect HTTP methods/paths</li>
+  <li><strong>Not eBPF-based for policy</strong> - eBPF would require elevated privileges in the sandbox</li>
+  <li><strong>User-space gateway</strong> - Runs as separate <code>gateway</code> user, receives all connections via network namespace routing</li>
+</ul>
+
+<p>The gateway proxy approach allows:</p>
+<ul>
+  <li>Deep protocol inspection (HTTP, WebSocket, JSON-RPC, MCP)</li>
+  <li>TLS termination for encrypted traffic inspection</li>
+  <li>Credential injection for managed inference endpoints</li>
+  <li>Rich logging and auditing</li>
+</ul>
+
+<pre><code class="language-bash"># Inside sandbox - all egress goes through gateway
+sandbox$ curl -sS https://api.github.com/zen
+# Request flow: sandbox -> network namespace -> gateway -> policy check -> internet
+
+# Policy-denied request
+sandbox$ curl -sS -X POST https://api.github.com/repos/octocat/hello/issues -d '{}'
+{"error":"policy_denied","detail":"POST /repos/octocat/hello/issues not permitted by policy"}</code></pre>
+
+<h3>4.5 SSRF Protection</h3>
+
+<p>OpenShell includes built-in SSRF (Server-Side Request Forgery) protection:</p>
+
+<ul>
+  <li>Internal address blocking remains active even when endpoints match allowlist</li>
+  <li>EC2 metadata endpoint (<code>169.254.169.254</code>) explicitly blocked</li>
+  <li><code>AWS_EC2_METADATA_DISABLED=true</code> enforced for all processes</li>
+</ul>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/">OpenClaw Security Documentation</a></p>
+
+<h2>5. The Policy Engine Internals</h2>
+
+<h3>5.1 Architecture Overview</h3>
+
+<div class="diagram-container">
+<h4>Policy Engine Architecture</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Policy Engine Architecture"
+        A[Policy YAML Files] --> B[Policy Parser]
+        B --> C[Rule Compiler]
+        C --> D[In-Memory Rule Store]
+
+        E[Incoming Request] --> F[Request Classifier]
+        F --> G{Binary Matcher}
+        G --> H{Destination Matcher}
+        H --> I{Protocol Inspector}
+        I --> J{Method/Path Matcher}
+
+        D --> G
+        D --> H
+        D --> I
+        D --> J
+
+        J --> K{Decision}
+        K -->|Allow| L[Forward Request]
+        K -->|Deny| M[Block + Log]
+        K -->|Route| N[Inference Router]
+
+        M --> O[Audit Log]
+        L --> O
+        N --> O
+    end
+
+    subgraph "Operator Interface"
+        P[TUI Dashboard] --> Q[Approval Queue]
+        Q --> D
+    end
+
+    style K fill:#ffcc00,stroke:#333,stroke-width:2px
+    style D fill:#00ccff,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<h3>5.2 Five Protection Layers</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Layer</th>
+      <th>Enforcement Point</th>
+      <th>Runtime Changeable</th>
+      <th>Scope</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Network</strong></td>
+      <td>OpenShell gateway</td>
+      <td>Yes (<code>openshell policy set</code>)</td>
+      <td>Egress filtering</td>
+    </tr>
+    <tr>
+      <td><strong>Filesystem</strong></td>
+      <td>Landlock LSM + mounts</td>
+      <td>No (requires re-creation)</td>
+      <td>Path access control</td>
+    </tr>
+    <tr>
+      <td><strong>Process</strong></td>
+      <td>Container runtime</td>
+      <td>No (requires re-creation)</td>
+      <td>Syscalls, capabilities</td>
+    </tr>
+    <tr>
+      <td><strong>Gateway Auth</strong></td>
+      <td>OpenShell gateway</td>
+      <td>No (set at build time)</td>
+      <td>Credential management</td>
+    </tr>
+    <tr>
+      <td><strong>Inference</strong></td>
+      <td>OpenShell gateway</td>
+      <td>Yes (<code>openshell inference set</code>)</td>
+      <td>LLM routing</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>5.3 Policy Configuration Structure</h3>
+
+<pre><code class="language-yaml"># Example OpenShell policy.yaml
+version: 1
+name: github-readonly
+
+network:
+  endpoints:
+    - host: api.github.com
+      port: 443
+      protocol: rest
+      binaries:
+        - /usr/bin/curl
+        - /usr/bin/gh
+        - "**/python*"      # Glob: matches any python binary
+      methods:
+        - GET               # Read-only operations
+      paths:
+        - /repos/**         # Any repository endpoint
+        - /users/**         # User information
+        - /zen              # API health check
+
+    - host: "*.githubusercontent.com"
+      port: 443
+      protocol: none        # L4 only - for raw file downloads
+      binaries:
+        - "**"              # Any binary
+      access: full          # No method/path restrictions
+
+inference:
+  routes:
+    - pattern: "api.anthropic.com"
+      provider: anthropic-managed
+      model: claude-sonnet-4-20250514
+
+filesystem:
+  # Locked at creation - cannot be changed at runtime
+  writable:
+    - /sandbox
+    - /tmp
+
+process:
+  # Locked at creation
+  capabilities_drop:
+    - cap_sys_admin
+    - cap_sys_ptrace
+    - cap_net_raw</code></pre>
+
+<h3>5.4 Decision Flow</h3>
+
+<p>When a request arrives, the policy engine evaluates in order:</p>
+
+<ol>
+  <li><strong>Binary identification</strong> - Read <code>/proc/&lt;pid&gt;/exe</code>, verify hash</li>
+  <li><strong>Destination matching</strong> - Check host:port against allowlist</li>
+  <li><strong>Binary glob matching</strong> - Does the binary match any pattern?</li>
+  <li><strong>Protocol inspection</strong> - If protocol specified, parse and extract fields</li>
+  <li><strong>Method/path matching</strong> - For HTTP, check verb and URL path</li>
+  <li><strong>SSRF check</strong> - Always block internal addresses</li>
+  <li><strong>Final decision</strong> - Allow, Deny, or Route to inference</li>
+</ol>
+
+<h3>5.5 Logging and Auditing</h3>
+
+<p>All policy decisions are logged for security auditing:</p>
+
+<pre><code class="language-bash"># View sandbox logs including policy decisions
+openshell logs my-sandbox --tail
+
+# Example log output
+[2024-01-15T10:23:45Z] ALLOW  binary=/usr/bin/curl dest=api.github.com:443 method=GET path=/repos/nvidia/openshell
+[2024-01-15T10:23:47Z] DENY   binary=/usr/bin/curl dest=api.github.com:443 method=POST path=/repos/nvidia/openshell/issues reason=method_not_allowed
+[2024-01-15T10:23:50Z] ROUTE  binary=/app/agent dest=api.anthropic.com:443 routed_to=anthropic-managed model=claude-sonnet-4-20250514
+
+# Full diagnostic bundle
+openshell debug --sandbox my-sandbox --output debug.tar.gz</code></pre>
+
+<h3>5.6 Operator Approval Flow</h3>
+
+<p>When a request is blocked, operators can approve it through the TUI:</p>
+
+<pre><code class="language-bash"># Launch terminal UI
+openshell term
+
+# In TUI: blocked requests appear in approval queue
+# Operator can:
+#   - Approve for this session (persists until sandbox destroyed)
+#   - Deny permanently
+#   - Add to policy file for future sandboxes</code></pre>
+
+<p><strong>Source:</strong> <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/manage-sandboxes/">OpenClaw Sandbox Management Documentation</a>, <a href="https://github.com/NVIDIA/OpenShell">OpenShell GitHub</a></p>
+
+<h2>6. Build-Time Security Hardening</h2>
+
+<p>OpenShell removes potentially dangerous tools from the runtime image:</p>
+
+<pre><code class="language-bash"># Removed from runtime image (cannot be used even if sandbox is compromised)
+gcc gcc-12 g++ g++-12 cpp cpp-12  # Compilers
+make                               # Build tools
+netcat-openbsd netcat-traditional ncat  # Network utilities</code></pre>
+
+<p>PATH is locked to prevent binary injection:</p>
+
+<pre><code class="language-bash"># Hardened PATH (set at entrypoint)
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin</code></pre>
+
+<h2>7. User Isolation Model</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Component</th>
+      <th>User</th>
+      <th>Rationale</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Agent processes</td>
+      <td><code>sandbox</code></td>
+      <td>Unprivileged user for agent code</td>
+    </tr>
+    <tr>
+      <td>Gateway (root-entrypoint)</td>
+      <td><code>gateway</code></td>
+      <td>Separate user prevents agent from accessing gateway memory</td>
+    </tr>
+    <tr>
+      <td>Gateway (managed topology)</td>
+      <td><code>sandbox</code></td>
+      <td>Uses same UID due to <code>no_new_privs</code> constraint</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>8. Summary: Complete Security Stack</h2>
+
+<div class="diagram-container">
+<h4>Complete OpenShell Security Stack</h4>
+<div class="mermaid">
+graph TB
+    subgraph "OpenShell Security Stack"
+        A[AI Agent Code]
+
+        subgraph "Application Layer"
+            B[Policy Engine<br/>Network rules, inference routing]
+            C[Gateway Proxy<br/>Binary verification, protocol inspection]
+        end
+
+        subgraph "Container Layer"
+            D[Docker/Podman/K8s<br/>Image isolation, resource limits]
+            E[User Isolation<br/>sandbox/gateway users]
+        end
+
+        subgraph "Kernel Layer"
+            F[Landlock LSM<br/>Filesystem restrictions]
+            G[Seccomp-BPF<br/>Syscall filtering]
+            H[Namespaces<br/>pid, net, mnt, user, uts, ipc]
+            I[Cgroups<br/>Resource limits]
+            J[Capabilities<br/>Privilege reduction]
+        end
+
+        K[Linux Kernel]
+
+        A --> B
+        B --> C
+        C --> D
+        D --> E
+        E --> F
+        F --> G
+        G --> H
+        H --> I
+        I --> J
+        J --> K
+    end
+
+    style F fill:#ff9900,stroke:#333,stroke-width:3px
+    style G fill:#ff6600,stroke:#333,stroke-width:2px
+    style B fill:#0066ff,stroke:#333,stroke-width:2px
+</div>
+</div>
+
+<hr>
+
+<h2>Quiz: Test Your Understanding</h2>
+
+<div class="quiz">
+  <h3>Question 1</h3>
+  <p>Why does OpenShell use Landlock LSM instead of relying solely on container mount restrictions?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p>Landlock provides <strong>kernel-level enforcement</strong> that is bypass-proof. Unlike container mounts which can potentially be circumvented through symbolic links, mount namespace manipulation, or container escape vulnerabilities, Landlock rules are enforced inside the kernel where they cannot be disabled by application code. Additionally, Landlock restrictions are inherited by child processes and cannot be removed once applied - only tightened.</p>
+  </details>
+
+  <h3>Question 2</h3>
+  <p>How does the OpenShell gateway identify which binary made an outbound network request?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p>The gateway reads <code>/proc/&lt;pid&gt;/exe</code>, which is a kernel-provided symlink to the executable that cannot be spoofed by the process. It also walks the process tree to identify ancestor binaries and computes SHA256 hashes of each binary on first use. If a binary's hash changes between requests (indicating runtime replacement), the request is blocked.</p>
+  </details>
+
+  <h3>Question 3</h3>
+  <p>What is the enforcement order for security mechanisms when a new sandbox process starts?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p>The enforcement order is: <strong>namespace entry</strong> (process enters isolated namespaces), <strong>privilege drop</strong> (capabilities dropped via capsh), <strong>Landlock</strong> (filesystem restrictions applied), then <strong>seccomp</strong> (syscall filtering enabled). This order ensures that by the time user code runs, all protections are in place and cannot be circumvented.</p>
+  </details>
+
+  <h3>Question 4</h3>
+  <p>Which OpenShell protection layers can be modified at runtime, and which require sandbox re-creation?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p><strong>Runtime changeable:</strong> Network policies (via <code>openshell policy set</code>) and Inference routing (via <code>openshell inference set</code>).<br><br><strong>Require re-creation:</strong> Filesystem restrictions (Landlock layout), Process constraints (capabilities, seccomp), and Gateway authentication (set at build time).</p>
+  </details>
+
+  <h3>Question 5</h3>
+  <p>Why does OpenShell use a gateway proxy model for network interception instead of eBPF or iptables?</p>
+  <details>
+    <summary>Show Answer</summary>
+    <p>The gateway proxy model enables <strong>deep protocol inspection</strong> at layers 4-7, including HTTP methods/paths, WebSocket messages, JSON-RPC methods, and MCP tool calls. iptables only operates at L3/L4 and cannot inspect application-layer protocols. eBPF would require elevated privileges inside the sandbox, which would weaken isolation. The user-space gateway can also terminate TLS for encrypted traffic inspection and inject credentials for managed inference endpoints.</p>
+  </details>
+</div>
+
+<hr>
+
+<h2>References</h2>
+
+<ul>
+  <li><a href="https://github.com/NVIDIA/OpenShell">NVIDIA OpenShell GitHub Repository</a> - Source code and README</li>
+  <li><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/security/">OpenClaw Security Documentation</a> - Detailed security architecture</li>
+  <li><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/manage-sandboxes/">OpenClaw Sandbox Management</a> - CLI commands and operations</li>
+  <li><a href="https://docs.kernel.org/userspace-api/landlock.html">Linux Kernel Landlock Documentation</a> - Landlock API reference</li>
+  <li><a href="https://landlock.io/">Landlock Official Site</a> - Project overview and resources</li>
+  <li><a href="https://man7.org/linux/man-pages/man2/seccomp.2.html">seccomp(2) Linux Manual Page</a> - Seccomp-BPF reference</li>
+  <li><a href="https://ebpf.io/what-is-ebpf/">eBPF.io</a> - eBPF technology overview</li>
+</ul>
+
+  </article>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0004-openshell-technical-internals.html">OpenShell Technical Internals</a></li>
+    </ul>
+  </div>
+
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0005'),
+      getLesson('0007')
+    );
+  </script>
+</body>
+</html>

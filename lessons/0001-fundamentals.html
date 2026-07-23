@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 1: NemoClaw Fundamentals - What Is What</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+    <h1>Lesson 1: NemoClaw Fundamentals</h1>
+    <p class="citation">Understanding the core components: NemoClaw, OpenShell, OpenClaw, Blueprint, and dcode</p>
+
+    <div class="insight">
+      The most common confusion is between <strong>OpenShell</strong> and <strong>OpenClaw</strong>. Remember: <em>OpenShell is the sandbox (the box); OpenClaw is the agent (what's in the box).</em>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>The Big Picture: What Problem Does This Solve?</h2>
+
+    <p>AI coding agents are powerful but dangerous in enterprise settings. They can:</p>
+    <ul>
+      <li>Accidentally expose API credentials</li>
+      <li>Access files they shouldn't</li>
+      <li>Make network requests to unauthorized endpoints</li>
+      <li>Escalate privileges through shell commands</li>
+    </ul>
+
+    <p><strong>NemoClaw</strong> solves this by providing a governed stack where agents run in isolated sandboxes with strict policy enforcement.</p>
+
+    <p class="citation">
+      "Teams need full control over tools, context, evaluation methods, runtime location, and action policies - closed ecosystems prevent this."
+      — <a href="https://www.langchain.com/blog/langchain-and-nvidia-launch-the-nemoclaw-deep-agents-blueprint" target="_blank">LangChain Blog</a>
+    </p>
+
+    <!-- ============================================ -->
+    <h2>The Five Core Components</h2>
+
+    <p>Let's define each component precisely before seeing how they connect.</p>
+
+    <div class="definition">
+      <h4>1. NemoClaw</h4>
+      <p><strong>What it is:</strong> NVIDIA's open-source reference stack for running sandboxed AI agents safely with a single command.</p>
+      <p><strong>What it does:</strong> CLI tooling for agent onboarding, lifecycle management, versioned blueprint resolution, and SHA-256 digest verification.</p>
+      <p><strong>Layer:</strong> Orchestration (sits at the top)</p>
+      <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/home" target="_blank">NVIDIA NemoClaw Documentation</a></p>
+    </div>
+
+    <div class="definition">
+      <h4>2. OpenShell</h4>
+      <p><strong>What it is:</strong> The safe, private runtime for autonomous AI agents - NVIDIA's sandbox technology.</p>
+      <p><strong>What it does:</strong> Defines and enforces the execution environment. Handles sandbox lifecycle, network/filesystem/process policy enforcement, and inference routing.</p>
+      <p><strong>Layer:</strong> Runtime/Sandbox (the container technology)</p>
+      <p><strong>Key insight:</strong> <em>OpenShell IS the sandbox itself.</em></p>
+      <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md" target="_blank">NVIDIA Ecosystem Docs</a></p>
+    </div>
+
+    <div class="definition">
+      <h4>3. OpenClaw</h4>
+      <p><strong>What it is:</strong> The assistant runtime - tools, memory, and behavior inside the container.</p>
+      <p><strong>What it does:</strong> The default agent that NemoClaw installs. Handles what RUNS inside the sandbox.</p>
+      <p><strong>Layer:</strong> Agent (lives inside OpenShell)</p>
+      <p><strong>Key insight:</strong> <em>OpenClaw is the agent; OpenShell is the sandbox.</em></p>
+      <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md" target="_blank">NVIDIA Ecosystem Docs</a></p>
+    </div>
+
+    <div class="definition">
+      <h4>4. Blueprint</h4>
+      <p><strong>What it is:</strong> A versioned YAML package that defines what gets deployed.</p>
+      <p><strong>Contains:</strong> (1) Sandbox image (Dockerfile), (2) Policy configuration, (3) Inference profile, (4) Supporting assets</p>
+      <p><strong>Key properties:</strong> Digest-verified (SHA-256), immutable once published, reproducible</p>
+      <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/how-it-works.md" target="_blank">NVIDIA How It Works</a></p>
+    </div>
+
+    <div class="definition">
+      <h4>5. dcode (DeepAgents Code)</h4>
+      <p><strong>What it is:</strong> LangChain's CLI for their coding agent, built on the Deep Agents SDK.</p>
+      <p><strong>What it does:</strong> Terminal coding agent that works with ANY LLM. Features persistent memory, customizable skills, human-in-the-loop approval.</p>
+      <p><strong>Key pattern:</strong> Uses "sandbox as tool" - LLM loop runs locally, tool calls target remote sandbox.</p>
+      <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/code/overview" target="_blank">LangChain DeepAgents Docs</a></p>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Visual: The Component Hierarchy</h2>
+
+    <div class="diagram-container">
+      <h4>Component Hierarchy (Outside to Inside)</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph HOST["HOST MACHINE"]
+        DEV["Developer Terminal<br/>> dcode / > nemoclaw"]
+
+        subgraph NEMOCLAW["NemoClaw (Orchestration Layer)"]
+            CLI["NemoClaw CLI"]
+            BP["Blueprint Resolver<br/>SHA-256 Verification"]
+        end
+
+        subgraph OPENSHELL["OpenShell (Sandbox Layer)"]
+            GW["Gateway<br/>(Auth Boundary)"]
+            PE["Policy Engine<br/>(Network/FS/Process)"]
+            PR["Privacy Router<br/>(Credential Store)"]
+        end
+    end
+
+    subgraph SANDBOX["SANDBOX CONTAINER"]
+        subgraph AGENT["OpenClaw / dcode Agent"]
+            RT["Runtime"]
+            TOOLS["Tools<br/>(python, node, git)"]
+            MEM["Memory"]
+        end
+        SRC["Source Repository"]
+        TESTS["Tests + Dependencies"]
+    end
+
+    subgraph INFERENCE["MODEL INFERENCE"]
+        INF["inference.local"]
+        PROV["Nemotron 3 Ultra<br/>OpenAI / Anthropic"]
+    end
+
+    DEV --> CLI
+    CLI --> BP
+    BP --> GW
+    GW --> PE
+    PE --> SANDBOX
+    AGENT --> INF
+    INF -.->|"Credentials injected<br/>on HOST"| PR
+    PR --> PROV
+
+    style NEMOCLAW fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style OPENSHELL fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+    style SANDBOX fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+    style INFERENCE fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+      </div>
+      <p class="citation">Diagram showing the layered architecture. Credentials never enter the sandbox.</p>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Understanding The Image You Shared</h2>
+
+    <p>Let's map your image to what we've learned:</p>
+
+    <div class="diagram-container">
+      <h4>Your Image Explained</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph TITLE["NemoClaw Blueprint for LangChain Deep Agents Code"]
+        direction TB
+
+        NC["NemoClaw<br/>(Green box at top)"]
+
+        subgraph OSS["OpenShell Sandbox<br/>(Large dashed box)"]
+            DESC["Repository, tools, commands, tests,<br/>and runtime dependencies live inside"]
+
+            subgraph INSIDE["Inside the Sandbox"]
+                DCODE["dcode<br/>Coding agent runtime"]
+                REPO["Source repository<br/>Uploaded project files"]
+                SHELL["Shell tools<br/>Commands, package managers"]
+                TDEP["Tests + dependencies<br/>JUnit, Maven, Gradle, COBOL"]
+            end
+
+            LOOP["Inspect → Edit → Run commands → Test → Summarize"]
+        end
+
+        subgraph CONTROLS["Security Controls (Yellow boxes)"]
+            POL["Policy controls"]
+            NET["Network controls"]
+            CRED["Credential handling"]
+            LOGS["Logs + snapshots"]
+        end
+
+        MODEL["NVIDIA Nemotron 3 Ultra<br/>Model endpoint<br/>(Green dashed box)"]
+    end
+
+    NC --> OSS
+    DCODE <--> REPO
+    DCODE <--> SHELL
+    SHELL <--> TDEP
+    REPO <--> TDEP
+    OSS --> CONTROLS
+    OSS -.->|"Model inference"| MODEL
+
+    style NC fill:#c8e6c9,stroke:#76b900,stroke-width:3px
+    style OSS fill:#263238,stroke:#76b900,stroke-width:2px,color:#fff
+    style MODEL fill:#c8e6c9,stroke:#76b900,stroke-width:2px,stroke-dasharray: 5 5
+    style CONTROLS fill:#fff9c4,stroke:#fbc02d,stroke-width:1px
+      </div>
+    </div>
+
+    <h3>What Each Part Does</h3>
+
+    <table>
+      <tr>
+        <th>Image Component</th>
+        <th>What It Is</th>
+        <th>What It Does</th>
+      </tr>
+      <tr>
+        <td><strong>NemoClaw</strong> (green box, top)</td>
+        <td>Orchestration layer</td>
+        <td>Resolves blueprints, verifies digests, calls OpenShell CLI</td>
+      </tr>
+      <tr>
+        <td><strong>OpenShell Sandbox</strong> (dashed box)</td>
+        <td>Runtime container</td>
+        <td>Isolates execution, enforces policies, routes inference</td>
+      </tr>
+      <tr>
+        <td><strong>dcode</strong> (inside sandbox)</td>
+        <td>Coding agent runtime</td>
+        <td>Runs the agent loop (Inspect → Edit → Run → Test → Summarize)</td>
+      </tr>
+      <tr>
+        <td><strong>Source repository</strong></td>
+        <td>Project files</td>
+        <td>The code the agent is working on (uploaded into sandbox)</td>
+      </tr>
+      <tr>
+        <td><strong>Shell tools</strong></td>
+        <td>Commands, package managers</td>
+        <td>python, node, git, gh, vim - tools the agent can invoke</td>
+      </tr>
+      <tr>
+        <td><strong>Tests + dependencies</strong></td>
+        <td>Testing frameworks</td>
+        <td>JUnit, Maven, Gradle - for running tests after edits</td>
+      </tr>
+      <tr>
+        <td><strong>Security Controls</strong> (yellow boxes)</td>
+        <td>Policy enforcement</td>
+        <td>Network/FS/process constraints + credential isolation + logging</td>
+      </tr>
+      <tr>
+        <td><strong>Nemotron 3 Ultra</strong> (right side)</td>
+        <td>Model endpoint</td>
+        <td>Receives inference requests via inference.local (credentials injected on host)</td>
+      </tr>
+    </table>
+
+    <!-- ============================================ -->
+    <h2>The Agent Loop Explained</h2>
+
+    <p>The text at the bottom of your image says: <code>Inspect → Edit → Run commands → Test → Summarize</code></p>
+
+    <p>This is the <strong>agent loop</strong> - the execution cycle that dcode follows:</p>
+
+    <div class="diagram-container">
+      <h4>The Agent Loop</h4>
+      <div class="mermaid">
+flowchart LR
+    subgraph LOOP["Agent Loop (Inside Sandbox)"]
+        I["1. INSPECT<br/>Read files<br/>Analyze codebase"]
+        E["2. EDIT<br/>Modify source<br/>Write changes"]
+        R["3. RUN<br/>Execute commands<br/>Build, lint, format"]
+        T["4. TEST<br/>Run test suites<br/>Validate changes"]
+        S["5. SUMMARIZE<br/>Compile findings<br/>Report to user"]
+    end
+
+    I --> E --> R --> T --> S
+    S -.->|"If more work needed"| I
+
+    style I fill:#e3f2fd,stroke:#1a5fb4
+    style E fill:#fff3e0,stroke:#f57c00
+    style R fill:#e8f5e9,stroke:#76b900
+    style T fill:#f3e5f5,stroke:#7b1fa2
+    style S fill:#fce4ec,stroke:#c2185b
+      </div>
+      <p class="citation">Source: <a href="https://docs.langchain.com/oss/python/deepagents/quickstart" target="_blank">LangChain DeepAgents Quickstart</a></p>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>How Credentials Stay Safe</h2>
+
+    <p>One of the most important features: <strong>the agent never sees API keys</strong>.</p>
+
+    <div class="diagram-container">
+      <h4>Inference Routing Flow</h4>
+      <div class="mermaid">
+sequenceDiagram
+    participant A as Agent in Sandbox
+    participant I as inference.local
+    participant O as OpenShell (on Host)
+    participant C as Credential Store
+    participant P as Nemotron 3 Ultra
+
+    A->>I: Request inference<br/>(no credentials)
+    I->>O: Intercepted on host
+    O->>O: Policy engine validates
+    O->>C: Fetch API key
+    C-->>O: Return credentials
+    O->>P: Forward request<br/>(credentials injected)
+    P-->>O: Response
+    O-->>A: Response<br/>(credentials stripped)
+
+    Note over A,P: Agent NEVER sees raw API keys
+      </div>
+      <p class="citation">Source: <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/inference/about-inference-routing.md" target="_blank">NVIDIA Inference Routing Docs</a></p>
+    </div>
+
+    <div class="insight">
+      "Provider credentials stay on the host and flow through the OpenShell provider system. The sandbox never receives raw API keys."
+    </div>
+
+    <!-- ============================================ -->
+    <h2>How DeepAgents Connects to NemoClaw</h2>
+
+    <p>DeepAgents (dcode) is the <strong>agent harness</strong> in the NemoClaw stack:</p>
+
+    <div class="diagram-container">
+      <h4>The Three-Layer Stack</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph STACK["NemoClaw Blueprint Stack"]
+        L1["LangChain Deep Agents Code (dcode)<br/><em>Agent Harness</em><br/>Planning, memory, tool orchestration"]
+        L2["NVIDIA Nemotron 3 Ultra<br/><em>Open Model</em><br/>Tunable, self-hostable, 10x cost savings"]
+        L3["NVIDIA OpenShell Runtime<br/><em>Governed Sandbox</em><br/>Policies, security, credential isolation"]
+    end
+
+    L1 --> L2 --> L3
+
+    style L1 fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+    style L2 fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+    style L3 fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+      </div>
+    </div>
+
+    <p class="citation">
+      "Agent performance improves when the model, harness, evals, and runtime are tuned together."
+      — <a href="https://www.langchain.com/blog/langchain-and-nvidia-launch-the-nemoclaw-deep-agents-blueprint" target="_blank">LangChain Blog</a>
+    </p>
+
+    <!-- ============================================ -->
+    <h2>Quick Reference: Who Does What</h2>
+
+    <table>
+      <tr>
+        <th>Component</th>
+        <th>Layer</th>
+        <th>Responsibility</th>
+        <th>Analogy</th>
+      </tr>
+      <tr>
+        <td><strong>NemoClaw</strong></td>
+        <td>Orchestration</td>
+        <td>Onboarding, lifecycle, blueprint resolution</td>
+        <td>Building manager (admits tenants)</td>
+      </tr>
+      <tr>
+        <td><strong>Blueprint</strong></td>
+        <td>Configuration</td>
+        <td>Defines what gets deployed (image, policy, inference)</td>
+        <td>Lease agreement (terms of tenancy)</td>
+      </tr>
+      <tr>
+        <td><strong>OpenShell</strong></td>
+        <td>Runtime</td>
+        <td>Sandbox enforcement, policy, credential isolation</td>
+        <td>The apartment (walls, locks, security)</td>
+      </tr>
+      <tr>
+        <td><strong>OpenClaw/dcode</strong></td>
+        <td>Agent</td>
+        <td>Execute tasks, use tools, manage memory</td>
+        <td>The tenant (lives inside)</td>
+      </tr>
+      <tr>
+        <td><strong>Nemotron 3 Ultra</strong></td>
+        <td>Model</td>
+        <td>Inference (thinking)</td>
+        <td>The brain (consulted for decisions)</td>
+      </tr>
+    </table>
+
+    <!-- ============================================ -->
+    <h2>Knowledge Check</h2>
+
+    <div id="quiz-container"></div>
+
+    <script>
+      const quizData = [
+        {
+          id: 'q1',
+          question: 'What is OpenShell?',
+          options: [
+            'The default agent that runs inside the sandbox',
+            'The sandbox technology that enforces policies',
+            'A versioned YAML configuration package',
+            'The CLI tool for running coding agents'
+          ],
+          correctIndex: 1,
+          explanation: 'OpenShell is the sandbox technology - it defines and enforces the execution environment. OpenClaw is the agent that runs inside.'
+        },
+        {
+          id: 'q2',
+          question: 'Where do API credentials live in the NemoClaw architecture?',
+          options: [
+            'Inside the sandbox with the agent',
+            'In the Blueprint YAML configuration',
+            'On the host, never entering the sandbox',
+            'Embedded in the inference requests'
+          ],
+          correctIndex: 2,
+          explanation: 'Credentials stay on the host. OpenShell intercepts inference requests and injects credentials at egress - the agent never sees raw API keys.'
+        },
+        {
+          id: 'q3',
+          question: 'What is a Blueprint?',
+          options: [
+            'The LLM model used for inference',
+            'A versioned package with image, policy, and inference config',
+            'The runtime that enforces security policies',
+            'The CLI command for starting agents'
+          ],
+          correctIndex: 1,
+          explanation: 'A Blueprint is a versioned YAML package containing sandbox image (Dockerfile), policy configuration, inference profile, and supporting assets.'
+        },
+        {
+          id: 'q4',
+          question: 'What is the correct order of the agent loop?',
+          options: [
+            'Edit → Test → Inspect → Run → Summarize',
+            'Inspect → Edit → Run commands → Test → Summarize',
+            'Run → Edit → Test → Inspect → Summarize',
+            'Test → Inspect → Edit → Run → Summarize'
+          ],
+          correctIndex: 1,
+          explanation: 'The agent loop is: Inspect (read files) → Edit (modify) → Run commands (build/lint) → Test (validate) → Summarize (report).'
+        },
+        {
+          id: 'q5',
+          question: 'Which statement about OpenShell vs OpenClaw is correct?',
+          options: [
+            'OpenShell is the agent; OpenClaw is the sandbox',
+            'OpenShell and OpenClaw are the same thing',
+            'OpenShell is the sandbox; OpenClaw is the agent',
+            'OpenClaw is the orchestration layer'
+          ],
+          correctIndex: 2,
+          explanation: 'OpenShell IS the sandbox (defines and enforces the environment). OpenClaw is the agent (runtime, tools, memory, behavior inside the container).'
+        }
+      ];
+
+      document.addEventListener('DOMContentLoaded', function() {
+        window.quiz = createQuiz('quiz-container', quizData);
+      });
+    </script>
+
+    <!-- ============================================ -->
+    <h2>Primary Source Reading</h2>
+
+    <p>For the most authoritative understanding, read:</p>
+
+    <div style="background: #e8f5e9; padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+      <h4 style="margin-top: 0;">Recommended Reading</h4>
+      <p><strong>NVIDIA NemoClaw Ecosystem Overview</strong></p>
+      <p><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md" target="_blank">https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md</a></p>
+      <p>This page clearly defines the distinction between OpenShell and OpenClaw, which is the most commonly confused concept.</p>
+    </div>
+
+  </article>
+
+  <aside class="sidenote" style="margin-top: 200px;">
+    <strong>Memory Tip</strong><br>
+    OpenShell = Shell = Container (the box)<br>
+    OpenClaw = Claw = Agent (the thing that grabs)
+  </aside>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+    </ul>
+  </div>
+
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(null, getLesson('0002'));
+  </script>
+</body>
+</html>

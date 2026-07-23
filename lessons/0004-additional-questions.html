@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 4: Advanced Questions for Deep Mastery</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+</head>
+<body>
+  <article>
+    <h1>Lesson 4: Advanced Questions</h1>
+    <p class="citation">Questions you should ask to deepen your understanding as an AI engineer</p>
+
+    <div class="insight">
+      You asked: "What are the other important questions I am missing?" This lesson covers 10 advanced questions that will take you from understanding the basics to true mastery.
+    </div>
+
+    <!-- ============================================ -->
+    <h2>The 10 Questions for Deep Mastery</h2>
+
+    <p>These questions go beyond the fundamentals. Each one opens a domain of investigation:</p>
+
+    <!-- Question 1 -->
+    <h3>1. Performance Overhead: Sandbox vs Local</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>What is the latency impact of the sandbox-as-tool pattern versus local execution?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Every tool call in dcode goes over the network to a remote sandbox. For a task making 100+ file operations, this adds up.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>Round-trip latency for read_file, write_file, execute operations</li>
+        <li>How does batch operation support mitigate this?</li>
+        <li>When does local execution (Claude Code) outperform remote sandbox?</li>
+        <li>How do different sandbox providers compare (LangSmith vs Modal vs E2B)?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation"><a href="https://docs.langchain.com/oss/python/deepagents/code/remote-sandboxes" target="_blank">LangChain Remote Sandboxes Documentation</a></p>
+    </div>
+
+    <!-- Question 2 -->
+    <h3>2. Multi-Tenant Evolution</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>How will NemoClaw handle multi-tenant enterprise deployments once it exits alpha single-player mode?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Current OpenShell is "single-player" - one developer, one environment, one gateway. Enterprise needs multiple users, shared resources, and isolation.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>What changes to Gateway architecture are planned?</li>
+        <li>How will tenant isolation work at kernel level?</li>
+        <li>Will there be centralized policy management for organizations?</li>
+        <li>How will credential isolation scale to hundreds of developers?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation"><a href="https://github.com/NVIDIA/OpenShell" target="_blank">OpenShell GitHub - Issues and Roadmap</a></p>
+    </div>
+
+    <!-- Question 3 -->
+    <h3>3. Blueprint Lifecycle Management</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>What is the upgrade path for blueprints when security patches are released?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Blueprints are immutable once published. When a CVE affects a base image, how do you patch running agents?</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>How do version channels work (stable, preview, nightly)?</li>
+        <li>Can you hot-swap blueprints without destroying state?</li>
+        <li>What's the rollback strategy for broken blueprint updates?</li>
+        <li>How do you test blueprint changes before production?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation"><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/how-it-works.md" target="_blank">NVIDIA How It Works - Blueprint Versioning</a></p>
+    </div>
+
+    <!-- Question 4 -->
+    <h3>4. Custom Policy Development</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>How do you implement custom policy rules beyond the three preset tiers (Restricted/Balanced/Open)?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Enterprise domains have unique requirements. A financial services agent might need to access Bloomberg but block social media. Presets won't cover this.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>Policy file format and syntax</li>
+        <li>Binary-scoped network rules (allow git to access github.com only)</li>
+        <li>How to add custom filesystem paths to writable allowlist</li>
+        <li>Testing custom policies before deployment</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation"><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/manage-sandboxes/configure-sandboxes/" target="_blank">NVIDIA Sandbox Configuration</a></p>
+    </div>
+
+    <!-- Question 5 -->
+    <h3>5. GPU Passthrough</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>How does the experimental sandbox GPU support work? What are the security implications?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Local inference inside the sandbox (Ollama, vLLM) requires GPU access. But GPU passthrough creates new attack surfaces.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>How is GPU memory isolated between sandbox and host?</li>
+        <li>Can an agent leak data through GPU side channels?</li>
+        <li>What's the performance overhead of GPU virtualization?</li>
+        <li>How do you allocate GPU resources across multiple sandboxes?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation">OpenShell GitHub experimental features + NVIDIA GPU security documentation</p>
+    </div>
+
+    <!-- Question 6 -->
+    <h3>6. Harness Portability</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>Does the harness tuning methodology developed for Nemotron 3 Ultra transfer to other model families?</p>
+
+      <h4>Why It Matters</h4>
+      <p>The "tuning the harness, not the model" approach was demonstrated on Nemotron. You need to know if this generalizes.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>Which harness patterns are model-specific vs universal?</li>
+        <li>Do Claude, GPT-4, Gemini respond differently to context engineering?</li>
+        <li>How do you discover optimal harness configuration for a new model?</li>
+        <li>Is there a harness tuning framework or just trial-and-error?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation"><a href="https://www.langchain.com/blog/tuning-the-harness-not-the-model-a-nemotron-3-ultra-playbook" target="_blank">LangChain Harness Tuning Playbook</a></p>
+    </div>
+
+    <!-- Question 7 -->
+    <h3>7. Failure Modes and Error Handling</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>What happens when an agent attempts to access a denied network endpoint or write to a restricted path?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Understanding failure modes helps you design better prompts and handle edge cases gracefully.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>What error message does the agent receive?</li>
+        <li>How are policy violations logged?</li>
+        <li>Can you configure alerts for repeated violations?</li>
+        <li>Does the agent get a chance to retry with different approach?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation">NVIDIA OpenShell logs documentation + Policy Engine error handling</p>
+    </div>
+
+    <!-- Question 8 -->
+    <h3>8. Local vs Cloud Inference Trade-offs</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>What are the trade-offs between local inference (Ollama/vLLM) versus cloud providers in NemoClaw?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Local inference = no API costs, data stays on-prem. Cloud = better models, no GPU management. The math changes based on scale.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>Break-even point: when does self-hosted become cheaper?</li>
+        <li>Latency comparison: local GPU vs API call</li>
+        <li>Model quality trade-offs at different parameter counts</li>
+        <li>Operational complexity of managing GPU infrastructure</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation"><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/inference/" target="_blank">NVIDIA Inference Configuration</a></p>
+    </div>
+
+    <!-- Question 9 -->
+    <h3>9. Evaluation Frameworks</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>What evaluation frameworks exist for comparing agent performance across dcode and Claude Code on identical tasks?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Without standardized benchmarks, you can't make data-driven tool decisions. The NemoClaw benchmark showed 10x cost savings, but what about other metrics?</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>What tasks were in the benchmark suite?</li>
+        <li>How do you create comparable test scenarios?</li>
+        <li>What metrics beyond cost and accuracy matter (latency, reliability)?</li>
+        <li>How do you evaluate agent safety and policy compliance?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation">LangSmith evaluations + HumanEval / SWE-Bench benchmarks</p>
+    </div>
+
+    <!-- Question 10 -->
+    <h3>10. Long-Running Session State</h3>
+
+    <div class="definition">
+      <h4>The Question</h4>
+      <p>How do the memory systems compare for very long-running tasks (days/weeks) in enterprise workflows?</p>
+
+      <h4>Why It Matters</h4>
+      <p>Enterprise tasks span multiple sessions, sometimes weeks. Memory must persist, be searchable, and not degrade.</p>
+
+      <h4>What to Investigate</h4>
+      <ul>
+        <li>How is memory stored (SQLite vs JSON vs external DB)?</li>
+        <li>What's the memory retrieval strategy for relevant context?</li>
+        <li>How do you handle memory conflicts across concurrent sessions?</li>
+        <li>What's the memory size limit before performance degrades?</li>
+      </ul>
+
+      <h4>Where to Look</h4>
+      <p class="citation"><a href="https://docs.langchain.com/oss/python/deepagents/code/configuration" target="_blank">LangChain DeepAgents Configuration - Memory</a></p>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Learning Path Recommendation</h2>
+
+    <div class="diagram-container">
+      <h4>Your Next Steps</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph DONE["Completed"]
+        L1["Lesson 1: Fundamentals"]
+        L2["Lesson 2: Architecture"]
+        L3["Lesson 3: Comparison"]
+        L4["Lesson 4: Advanced Questions"]
+    end
+
+    subgraph NEXT["Recommended Next"]
+        H1["Hands-On: Install NemoClaw<br/>Run your first sandboxed agent"]
+        H2["Custom Blueprint<br/>Create a domain-specific blueprint"]
+        H3["Policy Development<br/>Write custom network/FS rules"]
+        H4["Benchmark<br/>Compare dcode vs Claude Code<br/>on your own tasks"]
+    end
+
+    L4 --> H1
+    H1 --> H2
+    H2 --> H3
+    H3 --> H4
+
+    style DONE fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style NEXT fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Quick Reference Card</h2>
+
+    <p>Print this and keep it at your desk:</p>
+
+    <div style="background: #f5f5f5; padding: 1.5rem; border-radius: 8px; font-size: 0.9rem;">
+      <h4 style="margin-top: 0;">NemoClaw Architecture Quick Reference</h4>
+
+      <table style="font-size: 0.85rem;">
+        <tr>
+          <th>Component</th>
+          <th>Is The</th>
+          <th>Does</th>
+        </tr>
+        <tr>
+          <td>NemoClaw</td>
+          <td>Orchestrator</td>
+          <td>Onboards, manages lifecycle, resolves blueprints</td>
+        </tr>
+        <tr>
+          <td>OpenShell</td>
+          <td>Sandbox</td>
+          <td>Enforces policies, routes inference, isolates credentials</td>
+        </tr>
+        <tr>
+          <td>OpenClaw</td>
+          <td>Agent</td>
+          <td>Runs inside sandbox, executes tasks</td>
+        </tr>
+        <tr>
+          <td>Blueprint</td>
+          <td>Config</td>
+          <td>Defines image, policy, inference profile</td>
+        </tr>
+        <tr>
+          <td>dcode</td>
+          <td>CLI</td>
+          <td>LangChain's terminal agent, any LLM</td>
+        </tr>
+      </table>
+
+      <h4>Security Layers</h4>
+      <p><strong>N</strong>etwork → <strong>F</strong>ilesystem → <strong>P</strong>rocess → <strong>G</strong>ateway → <strong>I</strong>nference</p>
+      <p><em>Mnemonic: "No Funny Paths Get In"</em></p>
+
+      <h4>Key URLs</h4>
+      <ul style="margin: 0; padding-left: 1.5rem;">
+        <li>NemoClaw Docs: docs.nvidia.com/nemoclaw</li>
+        <li>DeepAgents: docs.langchain.com/oss/python/deepagents</li>
+        <li>OpenShell: github.com/NVIDIA/OpenShell</li>
+      </ul>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Communities for Wisdom</h2>
+
+    <p>Knowledge comes from docs. Wisdom comes from practitioners. Join these:</p>
+
+    <table>
+      <tr>
+        <th>Community</th>
+        <th>Focus</th>
+        <th>Link</th>
+      </tr>
+      <tr>
+        <td><strong>LangChain Discord</strong></td>
+        <td>DeepAgents, LangGraph, agent development</td>
+        <td><a href="https://discord.gg/langchain" target="_blank">discord.gg/langchain</a></td>
+      </tr>
+      <tr>
+        <td><strong>NVIDIA Developer Forums</strong></td>
+        <td>NemoClaw, OpenShell, enterprise deployment</td>
+        <td><a href="https://forums.developer.nvidia.com/" target="_blank">forums.developer.nvidia.com</a></td>
+      </tr>
+      <tr>
+        <td><strong>r/LangChain</strong></td>
+        <td>General LangChain discussion</td>
+        <td><a href="https://reddit.com/r/LangChain" target="_blank">reddit.com/r/LangChain</a></td>
+      </tr>
+    </table>
+
+  </article>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+    </ul>
+  </div>
+
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(getLesson('0003'), getLesson('0005'));
+  </script>
+</body>
+</html>

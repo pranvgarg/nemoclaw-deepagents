@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 3: dcode vs Claude Code - Choosing Your Agent</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+    <h1>Lesson 3: dcode vs Claude Code</h1>
+    <p class="citation">Understanding the similarities, differences, and when to use each</p>
+
+    <div class="insight">
+      Both dcode and Claude Code are terminal-based coding agents with similar architecture. The key differences: <strong>dcode is model-agnostic</strong>, <strong>Claude Code is Claude-locked</strong>; <strong>dcode has first-class remote sandboxing</strong>, <strong>Claude Code executes locally</strong>.
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Side-by-Side Architecture</h2>
+
+    <div class="diagram-container">
+      <h4>Architectural Comparison</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph DCODE["dcode (DeepAgents Code)"]
+        D_USER["~/.deepagents/"]
+        D_AGENTS["AGENTS.md"]
+        D_SKILLS["skills/"]
+        D_STATE["sessions.db (SQLite)"]
+        D_LOOP["Agent Loop"]
+        D_SANDBOX["Remote Sandbox<br/>(7+ providers)"]
+        D_MODEL["Any LLM<br/>provider:model"]
+    end
+
+    subgraph CLAUDE["Claude Code"]
+        C_USER["~/.claude/"]
+        C_AGENTS["CLAUDE.md"]
+        C_SKILLS2["skills/"]
+        C_STATE2["JSON state"]
+        C_LOOP2["Agent Loop"]
+        C_LOCAL["Local Execution"]
+        C_MODEL2["Claude Models<br/>(Opus, Sonnet, Haiku)"]
+    end
+
+    D_USER --> D_AGENTS
+    D_USER --> D_SKILLS
+    D_USER --> D_STATE
+    D_LOOP --> D_SANDBOX
+    D_LOOP --> D_MODEL
+
+    C_USER --> C_AGENTS
+    C_USER --> C_SKILLS2
+    C_USER --> C_STATE2
+    C_LOOP2 --> C_LOCAL
+    C_LOOP2 --> C_MODEL2
+
+    style DCODE fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style CLAUDE fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Feature Comparison Matrix</h2>
+
+    <h3>Similarities (What They Share)</h3>
+
+    <table class="comparison-table">
+      <tr>
+        <th>Feature</th>
+        <th>dcode</th>
+        <th>Claude Code</th>
+      </tr>
+      <tr>
+        <td><strong>Form Factor</strong></td>
+        <td class="yes">Terminal CLI</td>
+        <td class="yes">Terminal CLI</td>
+      </tr>
+      <tr>
+        <td><strong>Instructions File</strong></td>
+        <td class="yes">AGENTS.md</td>
+        <td class="yes">CLAUDE.md</td>
+      </tr>
+      <tr>
+        <td><strong>Skills Framework</strong></td>
+        <td class="yes">~/.deepagents/skills/</td>
+        <td class="yes">~/.claude/skills/</td>
+      </tr>
+      <tr>
+        <td><strong>Human-in-the-Loop</strong></td>
+        <td class="yes">Approval controls</td>
+        <td class="yes">Permission system</td>
+      </tr>
+      <tr>
+        <td><strong>MCP Integration</strong></td>
+        <td class="yes">Full support</td>
+        <td class="yes">Full support</td>
+      </tr>
+      <tr>
+        <td><strong>Context Management</strong></td>
+        <td class="yes">Compaction</td>
+        <td class="yes">Summarization</td>
+      </tr>
+      <tr>
+        <td><strong>Subagent Delegation</strong></td>
+        <td class="yes">Supported</td>
+        <td class="yes">TaskCreate</td>
+      </tr>
+      <tr>
+        <td><strong>Persistent Memory</strong></td>
+        <td class="yes">Cross-session</td>
+        <td class="yes">Cross-session</td>
+      </tr>
+    </table>
+
+    <h3>Differences (What Sets Them Apart)</h3>
+
+    <table class="comparison-table">
+      <tr>
+        <th>Aspect</th>
+        <th>dcode</th>
+        <th>Claude Code</th>
+      </tr>
+      <tr>
+        <td><strong>Model Support</strong></td>
+        <td class="yes">Any LLM (provider:model format)</td>
+        <td class="partial">Claude only (Opus, Sonnet, Haiku)</td>
+      </tr>
+      <tr>
+        <td><strong>Sandbox Support</strong></td>
+        <td class="yes">7+ providers (LangSmith, Modal, E2B...)</td>
+        <td class="partial">Local + optional worktree</td>
+      </tr>
+      <tr>
+        <td><strong>Tracing/Observability</strong></td>
+        <td class="yes">Native LangSmith</td>
+        <td class="no">None built-in</td>
+      </tr>
+      <tr>
+        <td><strong>Programmatic API</strong></td>
+        <td class="yes">create_deep_agent() SDK</td>
+        <td class="no">CLI only</td>
+      </tr>
+      <tr>
+        <td><strong>Session State</strong></td>
+        <td>SQLite database</td>
+        <td>JSON files</td>
+      </tr>
+      <tr>
+        <td><strong>Harness Tuning</strong></td>
+        <td class="yes">Per-model optimization</td>
+        <td class="partial">Fixed for Claude</td>
+      </tr>
+      <tr>
+        <td><strong>Governed Runtime</strong></td>
+        <td class="yes">OpenShell kernel-level</td>
+        <td class="partial">Local permissions</td>
+      </tr>
+      <tr>
+        <td><strong>Cost at Scale</strong></td>
+        <td class="yes">10x cheaper (with Nemotron)</td>
+        <td class="partial">Claude API pricing</td>
+      </tr>
+    </table>
+
+    <!-- ============================================ -->
+    <h2>The Sandbox-as-Tool Pattern</h2>
+
+    <p>This is the key architectural difference that enables remote sandboxing in dcode:</p>
+
+    <div class="diagram-container">
+      <h4>dcode: Sandbox-as-Tool Pattern</h4>
+      <div class="mermaid">
+flowchart LR
+    subgraph LOCAL["Local Machine"]
+        LOOP["dcode Process<br/>(LLM loop, memory, dispatch)"]
+    end
+
+    subgraph REMOTE["Remote Sandbox"]
+        FS["Filesystem<br/>read_file, write_file"]
+        EXEC["Execution<br/>shell commands"]
+        TESTS["Testing<br/>run tests"]
+    end
+
+    LOOP -->|"Tool calls"| FS
+    LOOP -->|"Tool calls"| EXEC
+    LOOP -->|"Tool calls"| TESTS
+
+    style LOCAL fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+    style REMOTE fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+      </div>
+    </div>
+
+    <p class="citation">
+      "Deep Agents Code uses the 'sandbox as tool' pattern: the dcode process (LLM loop, memory, tool dispatch) runs locally, but agent tool calls (read_file, write_file, execute, etc.) target the remote sandbox, not the local filesystem."
+      — <a href="https://docs.langchain.com/oss/python/deepagents/code/remote-sandboxes" target="_blank">LangChain Remote Sandboxes</a>
+    </p>
+
+    <div class="diagram-container">
+      <h4>Claude Code: Local Execution Pattern</h4>
+      <div class="mermaid">
+flowchart LR
+    subgraph LOCAL2["Local Machine"]
+        LOOP2["Claude Code Process<br/>(LLM loop, memory, dispatch)"]
+        FS2["Local Filesystem<br/>read_file, write_file"]
+        EXEC2["Local Execution<br/>shell commands"]
+        TESTS2["Local Testing<br/>run tests"]
+    end
+
+    LOOP2 -->|"Tool calls"| FS2
+    LOOP2 -->|"Tool calls"| EXEC2
+    LOOP2 -->|"Tool calls"| TESTS2
+
+    style LOCAL2 fill:#e3f2fd,stroke:#1a5fb4,stroke-width:2px
+      </div>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>Configuration Comparison</h2>
+
+    <h3>dcode Configuration</h3>
+
+    <pre><code># ~/.deepagents/config.toml
+default_model = "nvidia:nemotron-3-ultra"
+sandbox_provider = "langsmith"
+
+# Resolution order:
+# 1. DEEPAGENTS_CODE_* env var (highest)
+# 2. Canonical env var
+# 3. ~/.deepagents/config.toml
+# 4. Built-in default (lowest)</code></pre>
+
+    <h3>Claude Code Configuration</h3>
+
+    <pre><code>// ~/.claude/settings.json
+{
+  "model": "claude-sonnet-4-20250514",
+  "permissions": {
+    "allow": ["Bash(git *)"],
+    "deny": []
+  }
+}
+
+// Resolution order:
+// 1. settings.local.json (highest)
+// 2. settings.json
+// 3. Built-in defaults (lowest)</code></pre>
+
+    <!-- ============================================ -->
+    <h2>Directory Structure Comparison</h2>
+
+    <div class="diagram-container">
+      <h4>dcode Directory Structure</h4>
+      <pre><code>~/.deepagents/
+├── .state/
+│   ├── sessions.db          # SQLite for checkpoints
+│   └── history.jsonl        # Command history
+└── {agent}/
+    ├── AGENTS.md            # User instructions
+    ├── skills/              # User-level skills
+    └── agents/              # Subagent definitions
+
+{project}/
+├── AGENTS.md                # Project instructions (root)
+└── .deepagents/
+    ├── AGENTS.md            # Project instructions (preferred)
+    ├── skills/              # Project skills
+    └── agents/              # Project subagents</code></pre>
+    </div>
+
+    <div class="diagram-container">
+      <h4>Claude Code Directory Structure</h4>
+      <pre><code>~/.claude/
+├── settings.json            # User settings
+├── keybindings.json         # Key customizations
+├── CLAUDE.md                # Global instructions
+├── skills/                  # User skills
+└── projects/                # Project state
+
+{project}/.claude/
+├── settings.json            # Project settings
+├── settings.local.json      # Local overrides (gitignored)
+└── CLAUDE.md                # Project instructions</code></pre>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>When to Choose Which</h2>
+
+    <div class="definition">
+      <h4>Choose dcode / NemoClaw When:</h4>
+      <ul>
+        <li><strong>Model flexibility needed</strong> - Switch providers, self-host, optimize costs</li>
+        <li><strong>Enterprise governance</strong> - Kernel-level policy enforcement required</li>
+        <li><strong>Observability required</strong> - Native LangSmith tracing for debugging</li>
+        <li><strong>Remote sandbox required</strong> - Security isolation from local machine</li>
+        <li><strong>Custom harness tuning</strong> - Optimize scaffolding for specific models</li>
+        <li><strong>Regulatory compliance</strong> - Auditable, provable security controls</li>
+        <li><strong>Cost optimization</strong> - 10x cheaper with Nemotron vs closed models</li>
+      </ul>
+    </div>
+
+    <div class="definition">
+      <h4>Choose Claude Code When:</h4>
+      <ul>
+        <li><strong>Best Claude experience</strong> - Harness tuned specifically for Claude</li>
+        <li><strong>Local execution sufficient</strong> - Don't need remote sandbox isolation</li>
+        <li><strong>Simpler permission model</strong> - Local permissions adequate for your needs</li>
+        <li><strong>Anthropic ecosystem</strong> - Already invested in Claude-specific workflows</li>
+        <li><strong>Rapid development</strong> - No sandbox overhead, immediate execution</li>
+        <li><strong>Personal projects</strong> - Don't need enterprise governance features</li>
+      </ul>
+    </div>
+
+    <!-- ============================================ -->
+    <h2>The NemoClaw Advantage</h2>
+
+    <p>When you combine dcode with NemoClaw's OpenShell runtime, you get capabilities neither tool has alone:</p>
+
+    <div class="diagram-container">
+      <h4>NemoClaw Stack Advantages</h4>
+      <div class="mermaid">
+flowchart TB
+    subgraph NEMOCLAW["NemoClaw + dcode Stack"]
+        ADV1["Open Model Ownership<br/>Tune, run, optimize Nemotron"]
+        ADV2["Full Stack Control<br/>Tools, context, evals, runtime, policies"]
+        ADV3["10x Cost Efficiency<br/>$4.48 vs $43.48 benchmark"]
+        ADV4["Kernel-Level Security<br/>Landlock LSM, deny-by-default"]
+        ADV5["Multi-Cloud Portability<br/>Cloud, on-prem, RTX, DGX"]
+    end
+
+    style NEMOCLAW fill:#e8f5e9,stroke:#76b900,stroke-width:2px
+      </div>
+    </div>
+
+    <p class="citation">
+      "Teams need full control over tools, context, evaluation methods, runtime location, and action policies - closed ecosystems prevent this. Companies need to own that work, improve it over time, and run agents with the controls their organizations require."
+      — <a href="https://www.langchain.com/blog/langchain-and-nvidia-launch-the-nemoclaw-deep-agents-blueprint" target="_blank">LangChain Blog</a>
+    </p>
+
+    <!-- ============================================ -->
+    <h2>Benchmark Comparison</h2>
+
+    <table>
+      <tr>
+        <th>Configuration</th>
+        <th>Aggregate Score</th>
+        <th>Cost</th>
+        <th>Cost Efficiency</th>
+      </tr>
+      <tr>
+        <td><strong>Nemotron 3 Ultra + dcode</strong></td>
+        <td>0.86</td>
+        <td>$4.48</td>
+        <td class="yes">Baseline</td>
+      </tr>
+      <tr>
+        <td>Next closest alternative</td>
+        <td>~0.86</td>
+        <td>$43.48</td>
+        <td class="no">~10x more expensive</td>
+      </tr>
+    </table>
+
+    <p class="citation">
+      Source: <a href="https://www.langchain.com/blog/langchain-and-nvidia-launch-the-nemoclaw-deep-agents-blueprint" target="_blank">LangChain NemoClaw Benchmark</a>
+    </p>
+
+    <!-- ============================================ -->
+    <h2>Knowledge Check</h2>
+
+    <div id="quiz-container"></div>
+
+    <script>
+      const quizData = [
+        {
+          id: 'q1',
+          question: 'What is the key model difference between dcode and Claude Code?',
+          options: [
+            'dcode uses Nemotron only; Claude Code uses any model',
+            'dcode works with any LLM; Claude Code is locked to Claude',
+            'Both work with any LLM provider',
+            'Claude Code supports more models than dcode'
+          ],
+          correctIndex: 1,
+          explanation: 'dcode is model-agnostic (any LLM via provider:model format). Claude Code is locked to Claude models only (Opus, Sonnet, Haiku).'
+        },
+        {
+          id: 'q2',
+          question: 'What is the "sandbox-as-tool" pattern?',
+          options: [
+            'Running the entire agent inside a sandbox',
+            'Agent loop runs locally, tool calls target remote sandbox',
+            'Using sandbox permissions for tool access',
+            'Converting tools into sandboxed processes'
+          ],
+          correctIndex: 1,
+          explanation: 'In sandbox-as-tool, the dcode process (LLM loop, memory, tool dispatch) runs locally, but tool invocations (read_file, write_file, execute) target a remote sandbox rather than the local filesystem.'
+        },
+        {
+          id: 'q3',
+          question: 'Which tool has native LangSmith tracing?',
+          options: [
+            'Claude Code',
+            'Both dcode and Claude Code',
+            'dcode',
+            'Neither - requires manual setup'
+          ],
+          correctIndex: 2,
+          explanation: 'dcode has native LangSmith integration via DEEPAGENTS_CODE_LANGSMITH_PROJECT environment variable. Claude Code has no built-in observability.'
+        },
+        {
+          id: 'q4',
+          question: 'What configuration file does dcode use for project instructions?',
+          options: [
+            'CLAUDE.md',
+            'AGENTS.md',
+            'config.toml',
+            'settings.json'
+          ],
+          correctIndex: 1,
+          explanation: 'dcode uses AGENTS.md for project instructions (similar to how Claude Code uses CLAUDE.md).'
+        },
+        {
+          id: 'q5',
+          question: 'What cost advantage did the NemoClaw benchmark show?',
+          options: [
+            '2x cheaper than alternatives',
+            '5x cheaper than alternatives',
+            '10x cheaper than alternatives',
+            '100x cheaper than alternatives'
+          ],
+          correctIndex: 2,
+          explanation: 'The benchmark showed Nemotron 3 Ultra + dcode achieved 0.86 score at $4.48, while the next closest alternative cost $43.48 - roughly 10x more expensive.'
+        }
+      ];
+
+      document.addEventListener('DOMContentLoaded', function() {
+        window.quiz = createQuiz('quiz-container', quizData);
+      });
+    </script>
+
+    <!-- ============================================ -->
+    <h2>Primary Source Reading</h2>
+
+    <div style="background: #e8f5e9; padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+      <h4 style="margin-top: 0;">Recommended Reading</h4>
+      <p><strong>LangChain DeepAgents Code Overview</strong></p>
+      <p><a href="https://docs.langchain.com/oss/python/deepagents/code/overview" target="_blank">https://docs.langchain.com/oss/python/deepagents/code/overview</a></p>
+      <p>This page covers dcode's architecture, sandbox providers, and configuration in detail.</p>
+    </div>
+
+  </article>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+    </ul>
+  </div>
+
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(getLesson('0002'), getLesson('0004'));
+  </script>
+</body>
+</html>

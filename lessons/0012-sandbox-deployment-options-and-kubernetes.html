@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 12: Sandbox Deployment Options — From Cloud Providers to Self-Hosted Kubernetes</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+<h1>Lesson 12: Sandbox Deployment Options — From Cloud Providers to Self-Hosted Kubernetes</h1>
+
+<p class="lesson-intro">This lesson covers the four main options for deploying agent sandboxes: cloud-hosted providers, custom Kubernetes backends, self-hosted NemoClaw/OpenShell on Kubernetes, and hybrid approaches. We compare security features, credential handling, and when to use each option.</p>
+
+<p class="citation">Primary sources:
+<a href="https://docs.langchain.com/oss/python/deepagents/sandboxes">LangChain DeepAgents Sandboxes</a> |
+<a href="https://docs.nvidia.com/openshell/kubernetes/setup">OpenShell Kubernetes Setup</a> |
+<a href="https://github.com/NVIDIA/OpenShell/blob/main/deploy/helm/openshell/README.md">OpenShell Helm Chart</a>
+</p>
+
+<h2>1. The Four Deployment Options</h2>
+
+<div class="diagram-container">
+<h4>Four Deployment Options Overview</h4>
+<div class="mermaid">
+graph TB
+    subgraph OPTION_A["Option A: Cloud Sandbox Providers"]
+        A1["E2B, Modal, Daytona, Vercel, LangSmith"]
+        A2["External cloud infrastructure"]
+        A3["Provider-managed security"]
+    end
+
+    subgraph OPTION_B["Option B: Custom K8s Backend"]
+        B1["Your Kubernetes Cluster"]
+        B2["Custom SandboxBackend implementation"]
+        B3["DIY security with K8s primitives"]
+    end
+
+    subgraph OPTION_C["Option C: Self-Hosted OpenShell on K8s"]
+        C1["Your Kubernetes Cluster"]
+        C2["OpenShell Gateway + Helm Chart"]
+        C3["Full OpenShell security stack"]
+    end
+
+    subgraph OPTION_D["Option D: Hybrid Approach"]
+        D1["OpenShell locally or on K8s"]
+        D2["DeepAgents orchestration"]
+        D3["Best of both worlds"]
+    end
+
+    style OPTION_A fill:#dbeafe,stroke:#3b82f6
+    style OPTION_B fill:#dcfce7,stroke:#16a34a
+    style OPTION_C fill:#dcfce7,stroke:#16a34a
+    style OPTION_D fill:#fef3c7,stroke:#f59e0b
+</div>
+</div>
+
+<h2>2. Option A: Cloud Sandbox Providers (LangChain Native)</h2>
+
+<div class="option-card">
+<h3>Cloud-Hosted Sandboxes <span class="badge badge-cloud">External</span></h3>
+
+<p>LangChain DeepAgents integrates with multiple cloud sandbox providers:</p>
+
+<ul>
+<li><strong>E2B</strong> — Cloud sandbox with Python focus</li>
+<li><strong>Modal</strong> — Serverless containers with GPU support</li>
+<li><strong>Daytona</strong> — Development environments with git integration</li>
+<li><strong>Vercel</strong> — Edge-optimized sandboxes</li>
+<li><strong>LangSmith Sandbox</strong> — First-party managed sandboxes</li>
+<li><strong>Runloop</strong> — Devbox-based execution</li>
+</ul>
+</div>
+
+<h3>Architecture</h3>
+
+<div class="diagram-container">
+<h4>Cloud Provider Architecture</h4>
+<div class="mermaid">
+graph TB
+    subgraph YOUR_INFRA["Your Infrastructure"]
+        APP["Your Application"]
+        AGENT["DeepAgents Code"]
+    end
+
+    subgraph CLOUD["Cloud Provider - E2B, Modal, etc."]
+        SB["Sandbox Container"]
+        FS["Filesystem"]
+        SHELL["Shell Execution"]
+    end
+
+    APP --> AGENT
+    AGENT -->|"API calls"| SB
+    SB --> FS
+    SB --> SHELL
+
+    style YOUR_INFRA fill:#e0e7ff,stroke:#6366f1
+    style CLOUD fill:#dbeafe,stroke:#3b82f6
+</div>
+</div>
+
+<h3>Code Example</h3>
+
+<pre class="code-block"><span class="comment"># Using LangSmith Sandbox with DeepAgents</span>
+<span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+<span class="keyword">from</span> deepagents.backends <span class="keyword">import</span> LangSmithSandbox
+<span class="keyword">from</span> langsmith.sandbox <span class="keyword">import</span> SandboxClient
+
+client = <span class="function">SandboxClient</span>()
+ls_sandbox = client.<span class="function">create_sandbox</span>()
+backend = <span class="function">LangSmithSandbox</span>(sandbox=ls_sandbox)
+
+agent = <span class="function">create_deep_agent</span>(
+    model=<span class="string">"anthropic:claude-sonnet-4-20250514"</span>,
+    system_prompt=<span class="string">"You are a coding assistant with sandbox access."</span>,
+    backend=backend,
+)
+
+<span class="keyword">try</span>:
+    result = agent.<span class="function">invoke</span>({
+        <span class="string">"messages"</span>: [{<span class="string">"role"</span>: <span class="string">"user"</span>, <span class="string">"content"</span>: <span class="string">"Create and run a Python script"</span>}]
+    })
+<span class="keyword">finally</span>:
+    client.<span class="function">delete_sandbox</span>(ls_sandbox.name)</pre>
+
+<h3>What You Get</h3>
+
+<table class="feature-table">
+<thead>
+<tr><th>Feature</th><th>Status</th><th>Notes</th></tr>
+</thead>
+<tbody>
+<tr><td>Filesystem isolation</td><td class="yes">Yes</td><td>Agent can't read your local files</td></tr>
+<tr><td>Shell execution</td><td class="yes">Yes</td><td>Via <code>execute()</code> method</td></tr>
+<tr><td>Process isolation</td><td class="yes">Yes</td><td>Container-level</td></tr>
+<tr><td>File upload/download</td><td class="yes">Yes</td><td>Seed and retrieve artifacts</td></tr>
+<tr><td>Binary-scoped network policy</td><td class="no">No</td><td>Can't say "only git can reach github.com"</td></tr>
+<tr><td>Credential injection at runtime</td><td class="no">No</td><td>Must inject into sandbox (security risk)</td></tr>
+<tr><td>Kernel-level enforcement</td><td class="no">No</td><td>Container-level only</td></tr>
+<tr><td>OPA policy language</td><td class="no">No</td><td>Provider-specific configuration</td></tr>
+</tbody>
+</table>
+
+<div class="warning-box">
+<strong>Security Warning (from LangChain docs):</strong>
+<blockquote>"Never put secrets inside a sandbox. API keys, tokens, database credentials... can be read and exfiltrated by a context-injected agent."</blockquote>
+</div>
+
+<h3>When to Use</h3>
+
+<ul>
+<li>Quick prototyping and development</li>
+<li>When you don't want to manage infrastructure</li>
+<li>When basic filesystem/process isolation is sufficient</li>
+<li>When you can keep credentials outside via external tools</li>
+</ul>
+
+<h2>3. Option B: Custom Kubernetes Backend</h2>
+
+<div class="option-card">
+<h3>DIY Kubernetes Sandbox <span class="badge badge-self">Self-Hosted</span></h3>
+
+<p>Implement your own <code>SandboxBackendProtocol</code> to run agent commands in Kubernetes pods you control.</p>
+</div>
+
+<h3>Architecture</h3>
+
+<div class="diagram-container">
+<h4>Custom K8s Backend Architecture</h4>
+<div class="mermaid">
+graph TB
+    subgraph K8S_CLUSTER["Your Kubernetes Cluster"]
+        APP["Your Application Pod"]
+        AGENT["DeepAgents Code"]
+
+        subgraph SANDBOX_POD["Sandbox Pod"]
+            SB["Agent Container"]
+            SECCOMP["Seccomp Profile"]
+            NETPOL["NetworkPolicy"]
+        end
+    end
+
+    APP --> AGENT
+    AGENT -->|"kubectl exec"| SB
+    SB --> SECCOMP
+    SB --> NETPOL
+
+    style K8S_CLUSTER fill:#dcfce7,stroke:#16a34a
+    style SANDBOX_POD fill:#bbf7d0,stroke:#22c55e
+</div>
+</div>
+
+<h3>Implementation</h3>
+
+<pre class="code-block"><span class="keyword">from</span> deepagents.backends.sandbox <span class="keyword">import</span> BaseSandbox, ExecuteResult
+<span class="keyword">import</span> kubernetes
+
+<span class="keyword">class</span> <span class="function">KubernetesSandbox</span>(BaseSandbox):
+    <span class="string">"""Custom sandbox backend that runs commands in Kubernetes pods."""</span>
+
+    <span class="keyword">def</span> <span class="function">__init__</span>(self, pod_name: str, namespace: str = <span class="string">"default"</span>):
+        self.pod_name = pod_name
+        self.namespace = namespace
+        self.k8s_client = kubernetes.client.<span class="function">CoreV1Api</span>()
+
+    <span class="keyword">def</span> <span class="function">execute</span>(self, command: str, timeout: int = <span class="number">300</span>) -&gt; ExecuteResult:
+        <span class="string">"""Execute command in the K8s pod via kubectl exec."""</span>
+        response = kubernetes.stream.<span class="function">stream</span>(
+            self.k8s_client.connect_get_namespaced_pod_exec,
+            self.pod_name,
+            self.namespace,
+            command=[<span class="string">"/bin/bash"</span>, <span class="string">"-c"</span>, command],
+            stdout=<span class="keyword">True</span>,
+            stderr=<span class="keyword">True</span>,
+            stdin=<span class="keyword">False</span>,
+            tty=<span class="keyword">False</span>,
+        )
+        <span class="keyword">return</span> <span class="function">ExecuteResult</span>(
+            output=response,
+            exit_code=<span class="number">0</span>,  <span class="comment"># Parse from response</span>
+        )</pre>
+
+<h3>Pod Template with Security</h3>
+
+<pre class="code-block"><span class="comment"># sandbox-pod.yaml</span>
+<span class="keyword">apiVersion:</span> <span class="string">v1</span>
+<span class="keyword">kind:</span> <span class="string">Pod</span>
+<span class="keyword">metadata:</span>
+  <span class="keyword">name:</span> <span class="string">agent-sandbox-${SESSION_ID}</span>
+  <span class="keyword">namespace:</span> <span class="string">sandboxes</span>
+<span class="keyword">spec:</span>
+  <span class="keyword">securityContext:</span>
+    <span class="comment"># Seccomp profile for syscall filtering</span>
+    <span class="keyword">seccompProfile:</span>
+      <span class="keyword">type:</span> <span class="string">Localhost</span>
+      <span class="keyword">localhostProfile:</span> <span class="string">agent-sandbox-seccomp.json</span>
+
+  <span class="keyword">containers:</span>
+  - <span class="keyword">name:</span> <span class="string">sandbox</span>
+    <span class="keyword">image:</span> <span class="string">python:3.12-slim</span>
+    <span class="keyword">securityContext:</span>
+      <span class="comment"># Drop dangerous capabilities</span>
+      <span class="keyword">capabilities:</span>
+        <span class="keyword">drop:</span>
+        - <span class="string">SYS_ADMIN</span>
+        - <span class="string">SYS_PTRACE</span>
+        - <span class="string">NET_RAW</span>
+        - <span class="string">SYS_MODULE</span>
+        - <span class="string">MKNOD</span>
+        - <span class="string">SETUID</span>
+        - <span class="string">SETGID</span>
+      <span class="keyword">readOnlyRootFilesystem:</span> <span class="keyword">true</span>
+      <span class="keyword">allowPrivilegeEscalation:</span> <span class="keyword">false</span>
+      <span class="keyword">runAsNonRoot:</span> <span class="keyword">true</span>
+      <span class="keyword">runAsUser:</span> <span class="number">1000</span>
+
+    <span class="keyword">volumeMounts:</span>
+    - <span class="keyword">name:</span> <span class="string">workspace</span>
+      <span class="keyword">mountPath:</span> <span class="string">/sandbox</span>
+    - <span class="keyword">name:</span> <span class="string">tmp</span>
+      <span class="keyword">mountPath:</span> <span class="string">/tmp</span>
+
+  <span class="keyword">volumes:</span>
+  - <span class="keyword">name:</span> <span class="string">workspace</span>
+    <span class="keyword">emptyDir:</span>
+      <span class="keyword">sizeLimit:</span> <span class="string">10Gi</span>
+  - <span class="keyword">name:</span> <span class="string">tmp</span>
+    <span class="keyword">emptyDir:</span>
+      <span class="keyword">sizeLimit:</span> <span class="string">1Gi</span></pre>
+
+<h3>NetworkPolicy for Egress Control</h3>
+
+<pre class="code-block"><span class="comment"># network-policy.yaml</span>
+<span class="keyword">apiVersion:</span> <span class="string">networking.k8s.io/v1</span>
+<span class="keyword">kind:</span> <span class="string">NetworkPolicy</span>
+<span class="keyword">metadata:</span>
+  <span class="keyword">name:</span> <span class="string">sandbox-egress</span>
+  <span class="keyword">namespace:</span> <span class="string">sandboxes</span>
+<span class="keyword">spec:</span>
+  <span class="keyword">podSelector:</span>
+    <span class="keyword">matchLabels:</span>
+      <span class="keyword">app:</span> <span class="string">agent-sandbox</span>
+  <span class="keyword">policyTypes:</span>
+  - <span class="string">Egress</span>
+  <span class="keyword">egress:</span>
+  <span class="comment"># Allow only specific destinations</span>
+  - <span class="keyword">to:</span>
+    - <span class="keyword">ipBlock:</span>
+        <span class="keyword">cidr:</span> <span class="string">10.0.0.0/8</span>  <span class="comment"># Internal services only</span>
+    <span class="keyword">ports:</span>
+    - <span class="keyword">protocol:</span> <span class="string">TCP</span>
+      <span class="keyword">port:</span> <span class="number">5432</span>  <span class="comment"># PostgreSQL</span></pre>
+
+<h3>What You Get</h3>
+
+<table class="feature-table">
+<thead>
+<tr><th>Feature</th><th>Status</th><th>Notes</th></tr>
+</thead>
+<tbody>
+<tr><td>Filesystem isolation</td><td class="yes">Yes</td><td>Pod-level isolation</td></tr>
+<tr><td>Shell execution</td><td class="yes">Yes</td><td>Via kubectl exec</td></tr>
+<tr><td>Process isolation</td><td class="yes">Yes</td><td>Container + seccomp</td></tr>
+<tr><td>Capability drops</td><td class="yes">Yes</td><td>Via securityContext</td></tr>
+<tr><td>Network policy</td><td class="partial">Partial</td><td>Per-pod, not per-binary</td></tr>
+<tr><td>Binary-scoped network</td><td class="no">No</td><td>K8s NetworkPolicy is pod-level</td></tr>
+<tr><td>Credential injection</td><td class="diy">DIY</td><td>Build with sidecar proxy</td></tr>
+<tr><td>Landlock LSM</td><td class="diy">DIY</td><td>Requires kernel 5.13+</td></tr>
+</tbody>
+</table>
+
+<h3>When to Use</h3>
+
+<ul>
+<li>You already have Kubernetes infrastructure</li>
+<li>You need more control than cloud providers offer</li>
+<li>Basic K8s security primitives are sufficient</li>
+<li>You can build credential injection yourself</li>
+</ul>
+
+<h2>4. Option C: Self-Hosted OpenShell on Kubernetes</h2>
+
+<div class="option-card">
+<h3>Full OpenShell Stack <span class="badge badge-self">Self-Hosted</span></h3>
+
+<p>Deploy NVIDIA OpenShell's complete security stack on your own Kubernetes cluster using the official Helm chart.</p>
+</div>
+
+<div class="info-box">
+<strong>Key Discovery:</strong> OpenShell publishes an official Helm chart at <code>oci://ghcr.io/nvidia/openshell/helm-chart</code> and runs a K3s cluster inside a single Docker container. The gateway image is available for linux/amd64 and linux/arm64.
+</div>
+
+<h3>Architecture</h3>
+
+<div class="diagram-container">
+<h4>Self-Hosted OpenShell on Kubernetes</h4>
+<div class="mermaid">
+graph TB
+    subgraph K8S_CLUSTER["Your Kubernetes Cluster"]
+        subgraph CONTROL_PLANE["OpenShell Control Plane - nemoclaw namespace"]
+            GW["Gateway Service<br/>ghcr.io/nvidia/openshell/gateway"]
+            OPA["Policy Engine<br/>OPA/Rego"]
+            IR["Inference Router<br/>inference.local handler"]
+            PKI["PKI Init Job<br/>mTLS certificates"]
+        end
+
+        subgraph SANDBOX_NS["Sandbox Pods - sandboxes namespace"]
+            SB1["Sandbox Pod 1"]
+            SB2["Sandbox Pod 2"]
+            SBN["Sandbox Pod N"]
+
+            subgraph INSIDE_POD["Inside Each Pod"]
+                SUP["Supervisor"]
+                AGENT["Agent Process"]
+                PROXY["Policy Proxy Sidecar"]
+            end
+        end
+
+        subgraph YOUR_APP["Your Application"]
+            APP["Your Services"]
+            CB["Context Builder"]
+            PG["Policy Gateway"]
+        end
+    end
+
+    APP --> CB
+    CB --> GW
+    GW --> SB1
+    GW --> SB2
+    GW --> SBN
+
+    SUP --> AGENT
+    AGENT --> PROXY
+    PROXY --> OPA
+    AGENT -->|"inference.local"| IR
+
+    SB1 --> PG
+    PG --> APP
+
+    style CONTROL_PLANE fill:#dcfce7,stroke:#16a34a
+    style GW fill:#4ade80
+    style OPA fill:#4ade80
+    style IR fill:#4ade80
+</div>
+</div>
+
+<h3>OpenShell Security Layers</h3>
+
+<p>From the <a href="https://docs.nvidia.com/openshell/about/how-it-works">OpenShell documentation</a>:</p>
+
+<table class="feature-table">
+<thead>
+<tr><th>Layer</th><th>Component</th><th>Function</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Process</strong></td><td>Supervisor</td><td>Drops privileges, applies identity rules, disables escalation paths, spawns agent as restricted child</td></tr>
+<tr><td><strong>Filesystem</strong></td><td>Landlock LSM</td><td>Pre-start policy application; undeclared paths blocked (kernel-enforced)</td></tr>
+<tr><td><strong>Network</strong></td><td>Policy Proxy</td><td>All egress through proxy; evaluates destination, port, binary identity, L7 rules</td></tr>
+<tr><td><strong>Credentials</strong></td><td>Gateway</td><td>Controlled delivery via policy paths or proxy rules</td></tr>
+<tr><td><strong>Inference</strong></td><td>Inference Router</td><td>Intercepts <code>inference.local</code>, hides provider credentials</td></tr>
+<tr><td><strong>Observability</strong></td><td>Supervisor</td><td>Security/lifecycle logs, relay endpoints</td></tr>
+</tbody>
+</table>
+
+<h3>Helm Installation</h3>
+
+<pre class="code-block"><span class="comment"># 1. Install Agent Sandbox CRDs (prerequisite)</span>
+kubectl apply -f https://github.com/kubernetes-sigs/agent-sandbox/releases/latest/download/manifest.yaml
+
+<span class="comment"># 2. Create namespace</span>
+kubectl create namespace openshell
+
+<span class="comment"># 3. Install OpenShell from OCI registry</span>
+helm upgrade --install openshell \
+  oci://ghcr.io/nvidia/openshell/helm-chart \
+  --version <span class="string">"0.1.0"</span> \
+  --namespace openshell \
+  --set server.sandboxNamespace=sandboxes \
+  --set server.oidc.issuer=<span class="string">"https://your-idp.example.com/realms/openshell"</span>
+
+<span class="comment"># 4. Wait for rollout</span>
+kubectl -n openshell rollout status statefulset/openshell
+
+<span class="comment"># 5. Port-forward for local access</span>
+kubectl -n openshell port-forward svc/openshell <span class="number">8080</span>:<span class="number">8080</span></pre>
+
+<h3>Key Helm Values</h3>
+
+<pre class="code-block"><span class="comment"># values.yaml for production</span>
+<span class="keyword">replicaCount:</span> <span class="number">2</span>  <span class="comment"># HA requires external PostgreSQL</span>
+
+<span class="keyword">workload:</span>
+  <span class="keyword">kind:</span> <span class="string">deployment</span>  <span class="comment"># Use deployment with external DB</span>
+
+<span class="keyword">server:</span>
+  <span class="keyword">logLevel:</span> <span class="string">"info"</span>
+  <span class="keyword">sandboxNamespace:</span> <span class="string">"sandboxes"</span>
+  <span class="keyword">sandboxImage:</span> <span class="string">"ghcr.io/nvidia/openshell-community/sandboxes/base:latest"</span>
+
+  <span class="comment"># External PostgreSQL for multi-replica</span>
+  <span class="keyword">externalDbSecret:</span> <span class="string">"openshell-pg-credentials"</span>
+
+  <span class="comment"># OIDC authentication</span>
+  <span class="keyword">oidc:</span>
+    <span class="keyword">issuer:</span> <span class="string">"https://your-idp.example.com/realms/openshell"</span>
+    <span class="keyword">audience:</span> <span class="string">"openshell-cli"</span>
+    <span class="keyword">adminRole:</span> <span class="string">"openshell-admin"</span>
+    <span class="keyword">userRole:</span> <span class="string">"openshell-user"</span>
+
+  <span class="comment"># AppArmor profile for sandbox containers</span>
+  <span class="keyword">appArmorProfile:</span> <span class="string">"runtime/default"</span>
+
+<span class="comment"># Supervisor topology</span>
+<span class="keyword">supervisor:</span>
+  <span class="keyword">topology:</span> <span class="string">"sidecar"</span>  <span class="comment"># or "combined"</span>
+  <span class="keyword">sidecar:</span>
+    <span class="keyword">processBinaryAwareNetworkPolicy:</span> <span class="keyword">true</span>
+    <span class="keyword">proxyUid:</span> <span class="number">1337</span>
+
+<span class="comment"># Network policy for sandbox pods</span>
+<span class="keyword">networkPolicy:</span>
+  <span class="keyword">enabled:</span> <span class="keyword">true</span></pre>
+
+<h3>Compute Drivers</h3>
+
+<p>OpenShell supports four compute drivers for provisioning sandboxes:</p>
+
+<table class="feature-table">
+<thead>
+<tr><th>Driver</th><th>When to Use</th><th>Security Features</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Docker</strong></td>
+<td>Local development, single-machine gateways</td>
+<td>Container isolation, mount restrictions, GPU via CDI</td>
+</tr>
+<tr>
+<td><strong>Podman</strong></td>
+<td>Rootless container requirements on Linux</td>
+<td>Rootless isolation, same mount restrictions as Docker</td>
+</tr>
+<tr>
+<td><strong>MicroVM</strong></td>
+<td>VM-level isolation, enhanced security, GPU workloads</td>
+<td>Full VM boundary, nftables per TAP interface, immutable root disk</td>
+</tr>
+<tr>
+<td><strong>Kubernetes</strong></td>
+<td>Shared clusters, remote compute, GPU scheduling</td>
+<td>RBAC, AppArmor, ServiceAccount tokens, PVC isolation, Landlock</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Supervisor Topologies</h3>
+
+<div class="diagram-container">
+<h4>Supervisor Topologies Comparison</h4>
+<div class="mermaid">
+graph LR
+    subgraph COMBINED["Combined Topology - default"]
+        C_AGENT["Agent Container"]
+        C_CAP["Linux Capabilities<br/>for network, Landlock, etc."]
+        C_AGENT --> C_CAP
+    end
+
+    subgraph SIDECAR["Sidecar Topology"]
+        S_INIT["Init Container<br/>nftables setup"]
+        S_AGENT["Agent Container<br/>runs as sandbox UID"]
+        S_SIDECAR["Sidecar<br/>binary-aware policy"]
+        S_INIT --> S_AGENT
+        S_AGENT --> S_SIDECAR
+    end
+
+    style COMBINED fill:#e8f5e9,stroke:#76b900
+    style SIDECAR fill:#e3f2fd,stroke:#1a5fb4
+</div>
+</div>
+
+<p><strong>Combined:</strong> Agent container has Linux capabilities for network namespace, Landlock, privilege changes.</p>
+<p><strong>Sidecar:</strong> Agent runs with no added capabilities; root init container does nftables; sidecar handles binary-aware network policy.</p>
+
+<h3>What You Get</h3>
+
+<table class="feature-table">
+<thead>
+<tr><th>Feature</th><th>Status</th><th>Notes</th></tr>
+</thead>
+<tbody>
+<tr><td>Filesystem isolation</td><td class="yes">Yes</td><td>Landlock LSM (kernel-enforced)</td></tr>
+<tr><td>Binary-scoped network</td><td class="yes">Yes</td><td>CONNECT proxy + OPA policies</td></tr>
+<tr><td>Credential injection</td><td class="yes">Yes</td><td><code>inference.local</code> pattern</td></tr>
+<tr><td>Capability drops</td><td class="yes">Yes</td><td>15 capabilities dropped by supervisor</td></tr>
+<tr><td>Syscall filtering</td><td class="yes">Yes</td><td>Seccomp-bpf via supervisor</td></tr>
+<tr><td>OPA policy language</td><td class="yes">Yes</td><td>Rego policies for all layers</td></tr>
+<tr><td>Blueprint versioning</td><td class="yes">Yes</td><td>SHA-256 verified, immutable</td></tr>
+<tr><td>Multi-tenant</td><td class="partial">Partial</td><td>Namespace isolation; shared nodes need care</td></tr>
+</tbody>
+</table>
+
+<div class="warning-box">
+<strong>Experimental Status:</strong> "The OpenShell Helm chart is experimental and under active development... Do not use it in production." — OpenShell Docs
+</div>
+
+<h3>When to Use</h3>
+
+<ul>
+<li>You need binary-scoped network policies</li>
+<li>You need credential isolation via <code>inference.local</code></li>
+<li>You need kernel-level enforcement (Landlock, seccomp)</li>
+<li>You're running on Linux 5.13+ and control the kernel</li>
+<li>You want OPA policies for fine-grained control</li>
+</ul>
+
+<h2>5. Option D: Hybrid — OpenShell + DeepAgents</h2>
+
+<div class="option-card">
+<h3>Best of Both Worlds <span class="badge badge-hybrid">Hybrid</span></h3>
+
+<p>Use DeepAgents for orchestration with OpenShell as the sandbox backend. This is the official integration path.</p>
+</div>
+
+<div class="info-box">
+<strong>Official Integration:</strong> LangChain provides <a href="https://github.com/langchain-ai/openshell-deepagent">openshell-deepagent</a> — "A general-purpose coding agent that runs inside an NVIDIA OpenShell sandbox, orchestrated by Deep Agents and powered by NVIDIA Nemotron."
+</div>
+
+<h3>Architecture</h3>
+
+<div class="diagram-container">
+<h4>Hybrid Architecture: DeepAgents + OpenShell</h4>
+<div class="mermaid">
+graph TB
+    subgraph YOUR_INFRA["Your Infrastructure"]
+        subgraph DEEPAGENTS["DeepAgents Orchestration"]
+            HARNESS["Harness Layer<br/>AGENTS.md, Skills, Tools"]
+            CB["Context Builder"]
+            PG["Policy Gateway<br/>Deterministic"]
+        end
+
+        subgraph OPENSHELL["OpenShell Runtime"]
+            GW["OpenShell Gateway"]
+            SUP["Supervisor"]
+            PROXY["Policy Proxy"]
+            IR["Inference Router"]
+        end
+
+        subgraph SANDBOX["Sandbox"]
+            AGENT["Agent Process"]
+        end
+    end
+
+    HARNESS --> CB
+    CB --> GW
+    GW --> SUP
+    SUP --> AGENT
+    AGENT --> PROXY
+    AGENT -->|"inference.local"| IR
+    AGENT -->|"structured output"| PG
+    PG --> HARNESS
+
+    style DEEPAGENTS fill:#fef3c7,stroke:#f59e0b
+    style OPENSHELL fill:#dcfce7,stroke:#16a34a
+    style GW fill:#4ade80
+</div>
+</div>
+
+<h3>Code Example</h3>
+
+<pre class="code-block"><span class="comment"># Using OpenShell as DeepAgents backend</span>
+<span class="keyword">import</span> openshell
+<span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+<span class="keyword">from</span> langchain_nvidia_openshell <span class="keyword">import</span> OpenShellSandbox
+
+<span class="comment"># Create OpenShell sandbox</span>
+<span class="keyword">with</span> openshell.<span class="function">Sandbox</span>(delete_on_exit=<span class="keyword">True</span>) <span class="keyword">as</span> sandbox:
+    backend = <span class="function">OpenShellSandbox</span>(sandbox=sandbox)
+
+    <span class="comment"># Create DeepAgent with OpenShell backend</span>
+    agent = <span class="function">create_deep_agent</span>(
+        model=<span class="string">"anthropic:claude-sonnet-4-20250514"</span>,
+        system_prompt=<span class="function">load_skill</span>(<span class="string">"coding.md"</span>) + <span class="function">load_agents_md</span>(<span class="string">"client_a"</span>),
+        backend=backend,
+    )
+
+    result = agent.<span class="function">invoke</span>({
+        <span class="string">"messages"</span>: [{<span class="string">"role"</span>: <span class="string">"user"</span>, <span class="string">"content"</span>: <span class="string">"..."</span>}]
+    })
+
+    <span class="comment"># Policy Gateway (outside sandbox)</span>
+    decision = <span class="function">policy_gateway</span>(result, client_rules)</pre>
+
+<h3>Why This Combination Works</h3>
+
+<p>From the LangChain blog:</p>
+
+<blockquote>
+"Deep agents connect to real data sources (Linear, Slack, Salesforce). You want the agent to learn new things on the fly, but you don't want to rely on prompt instructions alone to prevent misuse — something external to the agent has to enforce security, which is what OpenShell does."
+</blockquote>
+
+<table class="feature-table">
+<thead>
+<tr><th>Component</th><th>From DeepAgents</th><th>From OpenShell</th></tr>
+</thead>
+<tbody>
+<tr><td>Orchestration</td><td class="yes">Yes</td><td></td></tr>
+<tr><td>AGENTS.md / Skills</td><td class="yes">Yes</td><td></td></tr>
+<tr><td>LangSmith tracing</td><td class="yes">Yes</td><td></td></tr>
+<tr><td>Human-in-the-loop</td><td class="yes">Yes</td><td></td></tr>
+<tr><td>Memory (SQLite)</td><td class="yes">Yes</td><td></td></tr>
+<tr><td>Kernel-level isolation</td><td></td><td class="yes">Yes</td></tr>
+<tr><td>Binary-scoped network</td><td></td><td class="yes">Yes</td></tr>
+<tr><td>Credential injection</td><td></td><td class="yes">Yes</td></tr>
+<tr><td>OPA policies</td><td></td><td class="yes">Yes</td></tr>
+</tbody>
+</table>
+
+<h2>6. Comprehensive Comparison</h2>
+
+<table class="feature-table">
+<thead>
+<tr>
+<th>Feature</th>
+<th>Cloud Providers<br/>(E2B, Modal)</th>
+<th>Custom K8s<br/>Backend</th>
+<th>Self-Hosted<br/>OpenShell</th>
+<th>Hybrid<br/>(DeepAgents+OpenShell)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Infrastructure</strong></td>
+<td>External</td>
+<td>Your K8s</td>
+<td>Your K8s</td>
+<td>Your K8s</td>
+</tr>
+<tr>
+<td><strong>Setup complexity</strong></td>
+<td>Low</td>
+<td>Medium</td>
+<td>High</td>
+<td>High</td>
+</tr>
+<tr>
+<td><strong>Filesystem isolation</strong></td>
+<td class="yes">Container</td>
+<td class="yes">Container</td>
+<td class="yes">Landlock (kernel)</td>
+<td class="yes">Landlock (kernel)</td>
+</tr>
+<tr>
+<td><strong>Network policy</strong></td>
+<td class="no">All or nothing</td>
+<td class="partial">Per-pod</td>
+<td class="yes">Per-binary + L7</td>
+<td class="yes">Per-binary + L7</td>
+</tr>
+<tr>
+<td><strong>Credential isolation</strong></td>
+<td class="no">Must inject</td>
+<td class="diy">DIY sidecar</td>
+<td class="yes">inference.local</td>
+<td class="yes">inference.local</td>
+</tr>
+<tr>
+<td><strong>Syscall filtering</strong></td>
+<td class="no">No</td>
+<td class="partial">Basic seccomp</td>
+<td class="yes">Full seccomp-bpf</td>
+<td class="yes">Full seccomp-bpf</td>
+</tr>
+<tr>
+<td><strong>Capability drops</strong></td>
+<td class="no">Provider default</td>
+<td class="yes">Configurable</td>
+<td class="yes">15 dropped</td>
+<td class="yes">15 dropped</td>
+</tr>
+<tr>
+<td><strong>Policy language</strong></td>
+<td>Provider-specific</td>
+<td>K8s YAML</td>
+<td class="yes">OPA/Rego</td>
+<td class="yes">OPA/Rego</td>
+</tr>
+<tr>
+<td><strong>Harness tuning</strong></td>
+<td class="diy">DIY</td>
+<td class="diy">DIY</td>
+<td class="diy">DIY</td>
+<td class="yes">Built-in</td>
+</tr>
+<tr>
+<td><strong>HITL support</strong></td>
+<td class="partial">Basic</td>
+<td class="diy">DIY</td>
+<td class="partial">Gateway level</td>
+<td class="yes">Full</td>
+</tr>
+<tr>
+<td><strong>Observability</strong></td>
+<td>Provider logs</td>
+<td>K8s logs</td>
+<td>Supervisor logs</td>
+<td>LangSmith + Supervisor</td>
+</tr>
+<tr>
+<td><strong>GPU support</strong></td>
+<td class="partial">Some providers</td>
+<td class="yes">K8s GPU plugin</td>
+<td class="yes">CDI / nvidia.com/gpu</td>
+<td class="yes">CDI / nvidia.com/gpu</td>
+</tr>
+<tr>
+<td><strong>Linux kernel req</strong></td>
+<td>N/A</td>
+<td>Any</td>
+<td>5.13+ (Landlock)</td>
+<td>5.13+ (Landlock)</td>
+</tr>
+</tbody>
+</table>
+
+<h2>7. Decision Framework</h2>
+
+<div class="diagram-container">
+<h4>Decision Flowchart: Choosing a Deployment Option</h4>
+<div class="mermaid">
+flowchart TD
+    START["Start"] --> Q1{"Need binary-scoped<br/>network policy?"}
+
+    Q1 -->|"No"| Q2{"Need credential<br/>isolation?"}
+    Q1 -->|"Yes"| OPENSHELL["Option C or D:<br/>Self-Hosted OpenShell"]
+
+    Q2 -->|"No"| Q3{"Want to manage<br/>infrastructure?"}
+    Q2 -->|"Yes"| Q4{"Can build<br/>sidecar proxy?"}
+
+    Q3 -->|"No"| CLOUD["Option A:<br/>Cloud Providers"]
+    Q3 -->|"Yes"| CUSTOM["Option B:<br/>Custom K8s Backend"]
+
+    Q4 -->|"No"| OPENSHELL
+    Q4 -->|"Yes"| CUSTOM
+
+    OPENSHELL --> Q5{"Need DeepAgents<br/>orchestration?"}
+    Q5 -->|"Yes"| HYBRID["Option D:<br/>Hybrid Approach"]
+    Q5 -->|"No"| PURE["Option C:<br/>Pure OpenShell"]
+
+    style CLOUD fill:#dbeafe,stroke:#3b82f6
+    style CUSTOM fill:#dcfce7,stroke:#16a34a
+    style PURE fill:#dcfce7,stroke:#16a34a
+    style HYBRID fill:#fef3c7,stroke:#f59e0b
+</div>
+</div>
+
+<h3>Quick Decision Table</h3>
+
+<table class="feature-table">
+<thead>
+<tr><th>If you need...</th><th>Choose...</th></tr>
+</thead>
+<tbody>
+<tr><td>Quick setup, no infra management</td><td>Option A: Cloud Providers</td></tr>
+<tr><td>K8s control, basic security</td><td>Option B: Custom K8s Backend</td></tr>
+<tr><td>Binary-scoped network, credential isolation</td><td>Option C: Self-Hosted OpenShell</td></tr>
+<tr><td>Full security + harness tuning + HITL</td><td>Option D: Hybrid</td></tr>
+<tr><td>Financial/compliance workloads</td><td>Option C or D (kernel-level enforcement)</td></tr>
+</tbody>
+</table>
+
+<h2>8. Kubernetes-Specific Considerations</h2>
+
+<h3>Node Requirements for OpenShell</h3>
+
+<pre class="code-block"><span class="comment"># Label nodes that support Landlock (kernel 5.13+)</span>
+kubectl label nodes node-1 openshell.nvidia.com/landlock=<span class="keyword">true</span>
+
+<span class="comment"># Check kernel version</span>
+kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.nodeInfo.kernelVersion}{"\n"}{end}'</pre>
+
+<h3>Multi-Tenancy</h3>
+
+<div class="warning-box">
+<strong>Multi-Tenant Considerations:</strong>
+<ul>
+<li>Landlock provides kernel-level isolation, but multiple sandboxes on the same node share kernel resources</li>
+<li>For hard multi-tenancy, consider dedicated node pools per tenant</li>
+<li>Use Kubernetes namespaces + RBAC for tenant isolation at the control plane level</li>
+<li>Consider Kata Containers or gVisor for additional VM-level isolation</li>
+</ul>
+</div>
+
+<h3>Production Checklist</h3>
+
+<div class="success-box">
+<strong>Before deploying OpenShell to production:</strong>
+<ol>
+<li>Verify nodes have Linux kernel 5.13+ (for Landlock)</li>
+<li>Install Agent Sandbox CRDs</li>
+<li>Configure external PostgreSQL for HA (not SQLite)</li>
+<li>Set up OIDC provider for authentication</li>
+<li>Configure TLS certificates (or use cert-manager)</li>
+<li>Define OPA policies for network/filesystem rules</li>
+<li>Test supervisor topology (combined vs sidecar)</li>
+<li>Monitor: gateway logs, supervisor logs, OPA decisions</li>
+</ol>
+</div>
+
+<h2>Knowledge Check</h2>
+
+<div class="quiz-container">
+<div class="quiz-question">
+<p><strong>Question 1:</strong> What is the key security limitation of cloud sandbox providers (E2B, Modal, etc.)?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q1" value="a"> A) They don't support shell execution</label>
+<label><input type="radio" name="q1" value="b"> B) They can't provide binary-scoped network policies or credential isolation</label>
+<label><input type="radio" name="q1" value="c"> C) They don't support GPU workloads</label>
+<label><input type="radio" name="q1" value="d"> D) They can't run Python code</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - Cloud sandbox providers offer container-level isolation but cannot provide binary-scoped network policies ("only git can reach github.com") or credential injection at runtime (credentials must be injected into the sandbox, creating a security risk).</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 2:</strong> What Linux kernel version is required for Landlock LSM support in OpenShell?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q2" value="a"> A) 4.15+</label>
+<label><input type="radio" name="q2" value="b"> B) 5.4+</label>
+<label><input type="radio" name="q2" value="c"> C) 5.13+</label>
+<label><input type="radio" name="q2" value="d"> D) 6.0+</label>
+</div>
+<div class="quiz-answer" data-correct="c">
+<p><strong>Correct Answer: C</strong> - Landlock LSM requires Linux kernel 5.13 or newer. Compatible systems include Ubuntu 20.04+, RHEL 8+, Rocky Linux 8+, Amazon Linux 2023+, and Fedora 32+.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 3:</strong> What is the purpose of the <code>inference.local</code> endpoint in OpenShell?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q3" value="a"> A) To run inference models locally inside the sandbox</label>
+<label><input type="radio" name="q3" value="b"> B) To intercept LLM calls, inject credentials on the host, and hide them from the agent</label>
+<label><input type="radio" name="q3" value="c"> C) To cache inference results for faster responses</label>
+<label><input type="radio" name="q3" value="d"> D) To route traffic to local GPUs only</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - The <code>inference.local</code> endpoint routes model traffic to configured backends while keeping provider credentials outside the sandbox. The supervisor intercepts requests, the inference router injects credentials and forwards to providers, and the agent never sees the raw API keys.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 4:</strong> What prerequisite must be installed before the OpenShell Helm chart?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q4" value="a"> A) NVIDIA GPU drivers</label>
+<label><input type="radio" name="q4" value="b"> B) Agent Sandbox controller and CRDs from Kubernetes SIG</label>
+<label><input type="radio" name="q4" value="c"> C) Istio service mesh</label>
+<label><input type="radio" name="q4" value="d"> D) Prometheus monitoring stack</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - OpenShell uses the Agent Sandbox Kubernetes SIG project to provision sandbox pods. You must install the Agent Sandbox controller and its CRDs before installing the OpenShell Helm chart.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 5:</strong> When should you choose the Hybrid approach (DeepAgents + OpenShell)?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q5" value="a"> A) When you only need basic filesystem isolation</label>
+<label><input type="radio" name="q5" value="b"> B) When you want cloud-hosted infrastructure with no management</label>
+<label><input type="radio" name="q5" value="c"> C) When you need full security, harness tuning, and human-in-the-loop</label>
+<label><input type="radio" name="q5" value="d"> D) When you're prototyping and don't care about security</label>
+</div>
+<div class="quiz-answer" data-correct="c">
+<p><strong>Correct Answer: C</strong> - The Hybrid approach combines DeepAgents' orchestration capabilities (AGENTS.md, Skills, HITL, LangSmith tracing) with OpenShell's kernel-level security (Landlock, binary-scoped network, credential isolation). This is ideal for production workloads requiring both flexibility and strong security.</p>
+</div>
+</div>
+</div>
+
+<h2>Summary</h2>
+
+<div class="summary-box">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Option A (Cloud Providers)</strong>: Easy setup, but limited to container-level isolation and no credential injection</li>
+<li><strong>Option B (Custom K8s Backend)</strong>: Full control, but DIY security with K8s primitives</li>
+<li><strong>Option C (Self-Hosted OpenShell)</strong>: Full security stack with Landlock, binary-scoped network, credential isolation via <code>inference.local</code></li>
+<li><strong>Option D (Hybrid)</strong>: Best of both worlds — DeepAgents orchestration + OpenShell security</li>
+<li><strong>OpenShell requires</strong>: Linux kernel 5.13+, Agent Sandbox CRDs, external PostgreSQL for HA</li>
+<li><strong>Supervisor topologies</strong>: Combined (agent has capabilities) vs Sidecar (agent runs unprivileged)</li>
+<li><strong>For financial/compliance workloads</strong>: Choose Option C or D for kernel-level enforcement</li>
+</ul>
+</div>
+
+<div class="next-lesson">
+<p><strong>Related:</strong> <a href="0011-harness-tuning-and-policy-gateways.html">Lesson 11: Harness Tuning & Policy Gateways</a> | <a href="0010-five-protection-layers-deep-dive.html">Lesson 10: Five Protection Layers</a></p>
+</div>
+
+<div class="help-prompt">
+<strong>Questions?</strong> Ask your teacher for clarification on any concept. Deployment architecture decisions have long-term implications — it's worth understanding the trade-offs.
+</div>
+
+<h2>Sources</h2>
+
+<ul>
+<li><a href="https://docs.langchain.com/oss/python/deepagents/sandboxes">LangChain DeepAgents Sandboxes Documentation</a></li>
+<li><a href="https://docs.nvidia.com/openshell/kubernetes/setup">OpenShell Kubernetes Setup Guide</a></li>
+<li><a href="https://github.com/NVIDIA/OpenShell/blob/main/deploy/helm/openshell/README.md">OpenShell Helm Chart README</a></li>
+<li><a href="https://docs.nvidia.com/openshell/reference/sandbox-compute-drivers">OpenShell Sandbox Compute Drivers</a></li>
+<li><a href="https://docs.nvidia.com/openshell/about/how-it-works">How OpenShell Works</a></li>
+<li><a href="https://github.com/langchain-ai/openshell-deepagent">LangChain OpenShell DeepAgent Integration</a></li>
+<li><a href="https://github.com/NVIDIA/OpenShell/issues/732">OpenShell CLI Container Image Feature Request</a></li>
+</ul>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+      <li><a href="../reference/0004-openshell-technical-internals.html">OpenShell Technical Internals</a></li>
+    </ul>
+  </div>
+
+  </article>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0011'),
+      null
+    );
+  </script>
+</body>
+</html>

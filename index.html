@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NemoClaw & DeepAgents Learning Materials</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <style>
+    .lesson-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 1.5rem;
+      margin: 2rem 0;
+    }
+    .lesson-card {
+      background: var(--code-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 1.5rem;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .lesson-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .lesson-card h3 {
+      margin: 0 0 0.5rem 0;
+      font-size: 1.1rem;
+    }
+    .lesson-card a {
+      text-decoration: none;
+      color: var(--accent-color);
+    }
+    .lesson-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: #666;
+    }
+    .lesson-number {
+      font-size: 0.75rem;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .section-title {
+      margin-top: 3rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent-color);
+    }
+    .intro {
+      max-width: 700px;
+      line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+  <h1>NemoClaw & DeepAgents</h1>
+  <p class="intro">
+    Interactive lessons for understanding NVIDIA's NemoClaw, OpenShell sandboxing,
+    and LangChain's DeepAgents architecture. Start with the fundamentals,
+    then dive into technical implementation details.
+  </p>
+
+  <h2 class="section-title">Lessons</h2>
+  <div class="lesson-grid">
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 01</span>
+      <h3><a href="lessons/0001-fundamentals.html">Fundamentals</a></h3>
+      <p>What is NemoClaw, OpenShell, OpenClaw, Blueprint, and DeepAgents?</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 02</span>
+      <h3><a href="lessons/0002-architecture-deep-dive.html">Architecture Deep Dive</a></h3>
+      <p>How the five security layers connect and enforce policies.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 03</span>
+      <h3><a href="lessons/0003-dcode-vs-claude-code.html">dcode vs Claude Code</a></h3>
+      <p>Comparing LangChain's dcode with Anthropic's Claude Code.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 04</span>
+      <h3><a href="lessons/0004-additional-questions.html">Additional Questions</a></h3>
+      <p>Deep questions an AI engineer should ask about these systems.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 05</span>
+      <h3><a href="lessons/0005-deepagents-technical-deep-dive.html">DeepAgents Technical Deep Dive</a></h3>
+      <p>Planning, memory, subagents, and HITL implementation details.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 06</span>
+      <h3><a href="lessons/0006-sandbox-technical-implementation.html">Sandbox Technical Implementation</a></h3>
+      <p>Landlock LSM, seccomp-bpf, namespaces, and kernel features.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 07</span>
+      <h3><a href="lessons/0007-blueprint-to-agent-flow.html">Blueprint to Agent Flow</a></h3>
+      <p>The complete onboarding sequence from YAML to running agent.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 08</span>
+      <h3><a href="lessons/0008-human-in-the-loop-deep-dive.html">Human-in-the-Loop Deep Dive</a></h3>
+      <p>Approval workflows, thresholds, and safety patterns.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 09</span>
+      <h3><a href="lessons/0009-multi-agent-systems.html">Multi-Agent Systems</a></h3>
+      <p>Orchestration patterns, delegation, and coordination.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 10</span>
+      <h3><a href="lessons/0010-five-protection-layers-deep-dive.html">Five Protection Layers Deep Dive</a></h3>
+      <p>Technical deep dive on network, filesystem, process, gateway, inference.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 11</span>
+      <h3><a href="lessons/0011-harness-tuning-and-policy-gateways.html">Harness Tuning & Policy Gateways</a></h3>
+      <p>Domain-specific accuracy via harness tuning. Prompt-level vs enforcement-level rules. Sandbox boundary decisions.</p>
+    </div>
+    <div class="lesson-card">
+      <span class="lesson-number">Lesson 12</span>
+      <h3><a href="lessons/0012-sandbox-deployment-options-and-kubernetes.html">Sandbox Deployment Options & Kubernetes</a></h3>
+      <p>Four deployment options: cloud providers, custom K8s, self-hosted OpenShell, hybrid. Helm charts, compute drivers, security comparison.</p>
+    </div>
+  </div>
+
+  <h2 class="section-title">Reference</h2>
+  <div class="lesson-grid">
+    <div class="lesson-card">
+      <h3><a href="reference/0001-glossary.html">Glossary</a></h3>
+      <p>25+ terms defined with sources.</p>
+    </div>
+    <div class="lesson-card">
+      <h3><a href="reference/0002-architecture-diagrams.html">Architecture Diagrams</a></h3>
+      <p>Visual reference for system architecture.</p>
+    </div>
+    <div class="lesson-card">
+      <h3><a href="reference/0003-deepagents-code-reference.html">DeepAgents Code Reference</a></h3>
+      <p>Code snippets and API examples.</p>
+    </div>
+    <div class="lesson-card">
+      <h3><a href="reference/0004-openshell-technical-internals.html">OpenShell Technical Internals</a></h3>
+      <p>Kernel-level implementation details.</p>
+    </div>
+  </div>
+
+  <h2 class="section-title">Sources</h2>
+  <ul>
+    <li><a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/home">NVIDIA NemoClaw Documentation</a></li>
+    <li><a href="https://docs.langchain.com/oss/python/deepagents/code/overview">LangChain DeepAgents Documentation</a></li>
+    <li><a href="https://www.langchain.com/blog/langchain-and-nvidia-launch-the-nemoclaw-deep-agents-blueprint">NemoClaw Blueprint Announcement</a></li>
+    <li><a href="https://www.langchain.com/blog/tuning-the-harness-not-the-model-a-nemotron-3-ultra-playbook">Harness Tuning Playbook</a></li>
+  </ul>
+
+  <footer class="lesson-footer">
+    <p>Built while learning. <a href="https://github.com/[YOUR-USERNAME]/harness">View on GitHub</a></p>
+  </footer>
+</body>
+</html>

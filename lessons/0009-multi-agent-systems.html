@@ -1,0 +1,1502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 9: Multi-Agent Systems with OpenShell</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+<h1>Lesson 9: Multi-Agent Systems with OpenShell</h1>
+
+<p class="lesson-intro">Multi-agent systems represent a paradigm shift in AI application development. Instead of building monolithic agents that try to do everything, we decompose complex tasks into specialized agents that collaborate through well-defined interfaces. OpenShell and the NemoClaw blueprint provide the governed runtime environment that makes this architecture production-ready.</p>
+
+<h2>1. Why Multi-Agent?</h2>
+
+<p>The multi-agent approach addresses fundamental limitations of single-agent systems. According to LangChain's definition, a multi-agent system consists of "multiple independent actors powered by language models connected in a specific way." Each agent maintains its own prompt, LLM, tools, and custom code for collaboration.</p>
+
+<h3>Benefits of Multiple Specialized Agents</h3>
+
+<div class="concept-box">
+<h4>Tool Grouping</h4>
+<p>Focused tasks with fewer tools improve success rates. An agent with 50 tools is more likely to make mistakes than one with 5 highly relevant tools.</p>
+
+<h4>Separate Prompts</h4>
+<p>Individual instructions, few-shot examples, and even fine-tuned LLMs per agent. Each agent can be optimized for its specific domain.</p>
+
+<h4>Modular Development</h4>
+<p>Evaluate and improve agents individually without breaking the entire system. Changes to the database agent don't affect the frontend agent.</p>
+</div>
+
+<h3>Division of Responsibilities</h3>
+
+<div class="diagram-container">
+<h4>Monolithic vs Multi-Agent Architecture</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Monolithic Agent"
+        MA["Single Agent"]
+        MA --> T1["Database Tools"]
+        MA --> T2["API Tools"]
+        MA --> T3["File Tools"]
+        MA --> T4["Testing Tools"]
+        MA --> T5["Deploy Tools"]
+    end
+
+    subgraph "Multi-Agent System"
+        O["Orchestrator"]
+        O --> DA["Database Agent"]
+        O --> AA["API Agent"]
+        O --> FA["File Agent"]
+        O --> TA["Test Agent"]
+        O --> DEA["Deploy Agent"]
+        DA --> DT["DB Tools"]
+        AA --> AT["API Tools"]
+        FA --> FT["File Tools"]
+        TA --> TT["Test Tools"]
+        DEA --> DET["Deploy Tools"]
+    end
+</div>
+</div>
+
+<h3>Parallel Execution</h3>
+
+<p>Multi-agent systems enable concurrent processing of independent subtasks:</p>
+
+<div class="diagram-container">
+<h4>Parallel Task Execution</h4>
+<div class="mermaid">
+sequenceDiagram
+    participant O as Orchestrator
+    participant FA as Frontend Agent
+    participant BA as Backend Agent
+    participant TA as Test Agent
+
+    O->>+FA: Build UI component
+    O->>+BA: Create API endpoint
+    Note over FA,BA: Parallel execution
+    FA-->>-O: Component complete
+    BA-->>-O: Endpoint complete
+    O->>+TA: Run integration tests
+    TA-->>-O: Tests passed
+</div>
+</div>
+
+<h2>2. Isolation Benefits</h2>
+
+<p>NVIDIA OpenShell provides the governed runtime environment that makes multi-agent systems secure and manageable. Each agent operates in its own sandbox with defined policies.</p>
+
+<h3>Each Agent in Its Own Sandbox</h3>
+
+<div class="concept-box">
+<p>Deep Agents provides isolation through the subagent architecture. The harness includes a <code>task</code> tool enabling the main agent to spawn ephemeral subagents for isolated work.</p>
+
+<p><strong>Key characteristics:</strong></p>
+<ul>
+<li><strong>Fresh context</strong>: Each subagent gets its own context window</li>
+<li><strong>Autonomous execution</strong>: Runs independently until completion</li>
+<li><strong>Single handoff</strong>: Returns one final report to parent</li>
+<li><strong>Stateless messaging</strong>: Cannot send multiple messages back</li>
+<li><strong>Context efficiency</strong>: Heavy subtask work stays isolated, compressed into compact results</li>
+</ul>
+</div>
+
+<h3>Credential Separation</h3>
+
+<div class="diagram-container">
+<h4>Credential Isolation Per Sandbox</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Agent 1 Sandbox"
+        A1["Frontend Agent"]
+        C1["CDN Credentials"]
+        C2["Analytics Key"]
+    end
+
+    subgraph "Agent 2 Sandbox"
+        A2["Backend Agent"]
+        C3["Database Credentials"]
+        C4["API Keys"]
+    end
+
+    subgraph "Agent 3 Sandbox"
+        A3["DevOps Agent"]
+        C5["Cloud Credentials"]
+        C6["Deploy Keys"]
+    end
+
+    A1 -.->|No Access| C3
+    A2 -.->|No Access| C5
+    A3 -.->|No Access| C1
+</div>
+</div>
+
+<h3>Blast Radius Containment</h3>
+
+<p>If one agent is compromised or malfunctions, the damage is contained to its sandbox:</p>
+
+<div class="diagram-container">
+<h4>Sandbox Isolation Prevents Damage Spread</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Compromised Sandbox"
+        style CA fill:#ff6b6b
+        CA["Compromised Agent"]
+        CD["Limited Damage"]
+    end
+
+    subgraph "Protected Sandbox 1"
+        style PA1 fill:#51cf66
+        PA1["Agent 1"]
+        PD1["Protected Data"]
+    end
+
+    subgraph "Protected Sandbox 2"
+        style PA2 fill:#51cf66
+        PA2["Agent 2"]
+        PD2["Protected Data"]
+    end
+
+    CA -->|Blocked| PA1
+    CA -->|Blocked| PA2
+</div>
+</div>
+
+<h3>Resource Isolation</h3>
+
+<p>Each sandbox has its own resource limits and quotas:</p>
+
+<pre><code class="language-yaml"># OpenShell Resource Configuration
+sandbox:
+  agent_frontend:
+    cpu_limit: "2"
+    memory_limit: "4Gi"
+    disk_limit: "10Gi"
+    network_bandwidth: "100Mbps"
+
+  agent_backend:
+    cpu_limit: "4"
+    memory_limit: "8Gi"
+    disk_limit: "50Gi"
+    network_bandwidth: "1Gbps"
+
+  agent_ml:
+    cpu_limit: "8"
+    memory_limit: "32Gi"
+    gpu_access: true
+    disk_limit: "100Gi"</code></pre>
+
+<h2>3. Architecture Patterns</h2>
+
+<p>Multi-agent systems can be organized in several patterns, each suited to different use cases.</p>
+
+<h3>Orchestrator Pattern</h3>
+
+<p>A central supervisor agent routes tasks to specialized worker agents. The supervisor functions as "an agent whose tools are other agents."</p>
+
+<div class="diagram-container">
+<h4>Orchestrator Routing Pattern</h4>
+<div class="mermaid">
+graph TB
+    U["User Request"] --> O["Orchestrator Agent"]
+    O --> |Route| A1["Research Agent"]
+    O --> |Route| A2["Coding Agent"]
+    O --> |Route| A3["Review Agent"]
+    A1 --> |Result| O
+    A2 --> |Result| O
+    A3 --> |Result| O
+    O --> R["Final Response"]
+
+    style O fill:#4dabf7
+</div>
+</div>
+
+<pre><code class="language-python">from deepagents import create_deep_agent
+from deepagents.middleware import SubAgentMiddleware
+
+# Create specialized agents
+research_agent = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    tools=[web_search, document_reader],
+    system_prompt="You are a research specialist."
+)
+
+coding_agent = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    tools=[code_executor, file_editor],
+    system_prompt="You are a coding specialist."
+)
+
+# Orchestrator treats agents as tools
+def call_research(query: str) -> str:
+    """Delegate research tasks to the research agent."""
+    return research_agent.invoke({"messages": [{"role": "user", "content": query}]})
+
+def call_coding(task: str) -> str:
+    """Delegate coding tasks to the coding agent."""
+    return coding_agent.invoke({"messages": [{"role": "user", "content": task}]})
+
+orchestrator = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    tools=[call_research, call_coding],
+    system_prompt="""You are an orchestrator.
+    Analyze user requests and delegate to the appropriate specialist."""
+)</code></pre>
+
+<h3>Pipeline Pattern</h3>
+
+<p>Agents are arranged in a linear sequence, each processing and passing results to the next:</p>
+
+<div class="diagram-container">
+<h4>Sequential Pipeline Flow</h4>
+<div class="mermaid">
+graph LR
+    I["Input"] --> A1["Parser Agent"]
+    A1 --> A2["Analyzer Agent"]
+    A2 --> A3["Generator Agent"]
+    A3 --> A4["Validator Agent"]
+    A4 --> O["Output"]
+
+    style A1 fill:#74c0fc
+    style A2 fill:#63e6be
+    style A3 fill:#ffd43b
+    style A4 fill:#ff8787
+</div>
+</div>
+
+<pre><code class="language-python">from typing import TypedDict
+
+class PipelineState(TypedDict):
+    raw_input: str
+    parsed_data: dict
+    analysis: dict
+    generated_code: str
+    validation_result: dict
+
+async def run_pipeline(user_input: str) -> PipelineState:
+    state = {"raw_input": user_input}
+
+    # Stage 1: Parse
+    state["parsed_data"] = await parser_agent.invoke(state["raw_input"])
+
+    # Stage 2: Analyze
+    state["analysis"] = await analyzer_agent.invoke(state["parsed_data"])
+
+    # Stage 3: Generate
+    state["generated_code"] = await generator_agent.invoke(state["analysis"])
+
+    # Stage 4: Validate
+    state["validation_result"] = await validator_agent.invoke(state["generated_code"])
+
+    return state</code></pre>
+
+<h3>Peer-to-Peer Pattern</h3>
+
+<p>Agents communicate directly with each other based on task requirements:</p>
+
+<div class="diagram-container">
+<h4>Peer-to-Peer Communication</h4>
+<div class="mermaid">
+graph TB
+    A1["Agent 1: Research"] <--> A2["Agent 2: Analysis"]
+    A2 <--> A3["Agent 3: Writing"]
+    A3 <--> A4["Agent 4: Review"]
+    A4 <--> A1
+    A1 <--> A3
+    A2 <--> A4
+</div>
+</div>
+
+<h3>Hierarchical Delegation</h3>
+
+<p>Nested teams where managers coordinate sub-teams, which may contain their own sub-agents:</p>
+
+<div class="diagram-container">
+<h4>Hierarchical Team Structure</h4>
+<div class="mermaid">
+graph TB
+    CEO["Project Lead Agent"]
+
+    CEO --> M1["Frontend Manager"]
+    CEO --> M2["Backend Manager"]
+    CEO --> M3["QA Manager"]
+
+    M1 --> F1["UI Agent"]
+    M1 --> F2["Styling Agent"]
+    M1 --> F3["UX Agent"]
+
+    M2 --> B1["API Agent"]
+    M2 --> B2["Database Agent"]
+    M2 --> B3["Auth Agent"]
+
+    M3 --> Q1["Unit Test Agent"]
+    M3 --> Q2["Integration Agent"]
+    M3 --> Q3["E2E Agent"]
+
+    style CEO fill:#845ef7
+    style M1 fill:#4dabf7
+    style M2 fill:#4dabf7
+    style M3 fill:#4dabf7
+</div>
+</div>
+
+<h2>4. Policy Per Agent</h2>
+
+<p>OpenShell enables different blueprints and policies for each agent based on their role. This implements the principle of least privilege at the agent level.</p>
+
+<h3>Different Blueprints Per Agent</h3>
+
+<pre><code class="language-yaml"># blueprints/frontend-agent.yaml
+name: frontend-agent
+version: "1.0"
+
+sandbox:
+  type: container
+  image: node:20-alpine
+
+filesystem:
+  permissions:
+    - operations: ["read", "write"]
+      paths: ["src/components/**", "src/styles/**"]
+      mode: allow
+    - operations: ["read"]
+      paths: ["src/**"]
+      mode: allow
+    - operations: ["read", "write"]
+      paths: ["**"]
+      mode: deny
+
+network:
+  allowed_hosts:
+    - "cdn.jsdelivr.net"
+    - "unpkg.com"
+    - "fonts.googleapis.com"
+  blocked_hosts:
+    - "*.internal.company.com"
+    - "database.*"
+
+tools:
+  enabled:
+    - npm_install
+    - npm_build
+    - prettier_format
+  disabled:
+    - execute_sql
+    - deploy_production</code></pre>
+
+<pre><code class="language-yaml"># blueprints/backend-agent.yaml
+name: backend-agent
+version: "1.0"
+
+sandbox:
+  type: container
+  image: python:3.12-slim
+
+filesystem:
+  permissions:
+    - operations: ["read", "write"]
+      paths: ["src/api/**", "src/models/**", "src/services/**"]
+      mode: allow
+    - operations: ["read"]
+      paths: ["src/**", "config/**"]
+      mode: allow
+    - operations: ["read", "write"]
+      paths: ["**"]
+      mode: deny
+
+network:
+  allowed_hosts:
+    - "database.internal.company.com:5432"
+    - "redis.internal.company.com:6379"
+    - "pypi.org"
+  blocked_hosts:
+    - "*.external.com"
+
+tools:
+  enabled:
+    - execute_sql
+    - run_migrations
+    - pytest
+  disabled:
+    - npm_install
+    - deploy_production</code></pre>
+
+<pre><code class="language-yaml"># blueprints/devops-agent.yaml
+name: devops-agent
+version: "1.0"
+
+sandbox:
+  type: container
+  image: docker:24-dind
+  privileged: true  # Required for Docker-in-Docker
+
+filesystem:
+  permissions:
+    - operations: ["read", "write"]
+      paths: ["infrastructure/**", "k8s/**", ".github/**"]
+      mode: allow
+    - operations: ["read"]
+      paths: ["**"]
+      mode: allow
+
+network:
+  allowed_hosts:
+    - "*.amazonaws.com"
+    - "registry.hub.docker.com"
+    - "ghcr.io"
+
+secrets:
+  accessible:
+    - AWS_ACCESS_KEY_ID
+    - AWS_SECRET_ACCESS_KEY
+    - DOCKER_REGISTRY_TOKEN
+
+tools:
+  enabled:
+    - deploy_staging
+    - deploy_production
+    - kubectl
+    - terraform
+  requires_approval:
+    - deploy_production
+    - terraform_apply</code></pre>
+
+<h3>Role-Based Network Access Diagram</h3>
+
+<div class="diagram-container">
+<h4>Network Access by Agent Role</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Internet"
+        CDN["CDN Services"]
+        PKG["Package Registries"]
+        CLOUD["Cloud Providers"]
+    end
+
+    subgraph "Internal Network"
+        DB[("Database")]
+        CACHE[("Redis")]
+        API["Internal APIs"]
+    end
+
+    subgraph "Agent Sandboxes"
+        FA["Frontend Agent"]
+        BA["Backend Agent"]
+        DA["DevOps Agent"]
+    end
+
+    FA -->|Allowed| CDN
+    FA -->|Allowed| PKG
+    FA -.->|Blocked| DB
+    FA -.->|Blocked| CLOUD
+
+    BA -->|Allowed| DB
+    BA -->|Allowed| CACHE
+    BA -->|Allowed| PKG
+    BA -.->|Blocked| CLOUD
+
+    DA -->|Allowed| CLOUD
+    DA -->|Allowed| PKG
+    DA -->|Read Only| DB
+
+    style FA fill:#74c0fc
+    style BA fill:#63e6be
+    style DA fill:#ffd43b
+</div>
+</div>
+
+<h2>5. Inter-Agent Communication</h2>
+
+<p>Agents in a multi-agent system need to share results while maintaining isolation. Here are the primary communication patterns.</p>
+
+<h3>How Agents Share Results</h3>
+
+<p>All patterns use <strong>graph state</strong> for communication:</p>
+<ul>
+<li>Agents add to the graph's state</li>
+<li>Control flow managed by edges</li>
+<li>State machines perspective: agents as states, connections as transition matrices</li>
+</ul>
+
+<div class="diagram-container">
+<h4>Shared State Communication</h4>
+<div class="mermaid">
+graph TB
+    subgraph "State Management"
+        S["Shared State"]
+        S --> |Read| A1
+        S --> |Read| A2
+        S --> |Read| A3
+        A1 --> |Write| S
+        A2 --> |Write| S
+        A3 --> |Write| S
+    end
+
+    A1["Agent 1"]
+    A2["Agent 2"]
+    A3["Agent 3"]
+</div>
+</div>
+
+<h3>Communication Pattern Comparison</h3>
+
+<table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>State Sharing</th>
+<th>Isolation Level</th>
+<th>Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Collaboration</td>
+<td>Full shared scratchpad</td>
+<td>None - all steps visible</td>
+<td>Brainstorming, creative tasks</td>
+</tr>
+<tr>
+<td>Supervisor</td>
+<td>Final responses only</td>
+<td>Independent scratchpads</td>
+<td>Structured workflows</td>
+</tr>
+<tr>
+<td>Hierarchical</td>
+<td>Configurable per level</td>
+<td>Teams have internal state</td>
+<td>Complex organizations</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Shared Volumes</h3>
+
+<p>Agents can share files through mounted volumes with controlled permissions:</p>
+
+<pre><code class="language-python">from deepagents import create_deep_agent
+from deepagents.filesystem import CompositeFilesystem, LocalBackend
+
+# Create shared workspace
+shared_workspace = LocalBackend(
+    root="/workspace/shared",
+    permissions=[
+        {"operations": ["read", "write"], "paths": ["output/**"], "mode": "allow"},
+        {"operations": ["read"], "paths": ["input/**"], "mode": "allow"},
+    ]
+)
+
+# Agent 1: Writes to shared output
+agent1 = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    filesystem=CompositeFilesystem(
+        mounts={
+            "/workspace": shared_workspace,
+            "/agent1": LocalBackend(root="/sandbox/agent1"),
+        }
+    ),
+    system_prompt="Write analysis results to /workspace/output/"
+)
+
+# Agent 2: Reads from shared output
+agent2 = create_deep_agent(
+    model="anthropic:claude-sonnet-4-6",
+    filesystem=CompositeFilesystem(
+        mounts={
+            "/workspace": shared_workspace,
+            "/agent2": LocalBackend(root="/sandbox/agent2"),
+        }
+    ),
+    system_prompt="Read analysis from /workspace/output/ and generate report"
+)</code></pre>
+
+<h3>Message Passing</h3>
+
+<pre><code class="language-python">from dataclasses import dataclass
+from typing import Any
+from collections import deque
+
+@dataclass
+class AgentMessage:
+    sender: str
+    recipient: str
+    content: Any
+    message_type: str  # "request", "response", "notification"
+    correlation_id: str
+
+class MessageBus:
+    def __init__(self):
+        self._queues: dict[str, deque] = {}
+
+    def register_agent(self, agent_id: str):
+        self._queues[agent_id] = deque()
+
+    def send(self, message: AgentMessage):
+        if message.recipient in self._queues:
+            self._queues[message.recipient].append(message)
+
+    def receive(self, agent_id: str) -> AgentMessage | None:
+        if agent_id in self._queues and self._queues[agent_id]:
+            return self._queues[agent_id].popleft()
+        return None
+
+# Usage in orchestrator
+bus = MessageBus()
+bus.register_agent("research_agent")
+bus.register_agent("coding_agent")
+bus.register_agent("review_agent")
+
+# Research agent sends findings
+bus.send(AgentMessage(
+    sender="research_agent",
+    recipient="coding_agent",
+    content={"api_spec": "...", "examples": [...]},
+    message_type="response",
+    correlation_id="task-123"
+))</code></pre>
+
+<h3>Avoiding Direct Access</h3>
+
+<p>Agents should never access each other's internal state directly. All communication flows through controlled channels:</p>
+
+<div class="diagram-container">
+<h4>Controlled Communication Channels</h4>
+<div class="mermaid">
+graph LR
+    subgraph "Agent 1 Sandbox"
+        A1["Agent 1"]
+        S1["Internal State"]
+        A1 --> S1
+    end
+
+    subgraph "Communication Layer"
+        MB["Message Bus"]
+        SV["Shared Volume"]
+        SS["Shared State"]
+    end
+
+    subgraph "Agent 2 Sandbox"
+        A2["Agent 2"]
+        S2["Internal State"]
+        A2 --> S2
+    end
+
+    A1 -->|Publish| MB
+    MB -->|Deliver| A2
+    A1 -->|Write| SV
+    SV -->|Read| A2
+    A1 -->|Update| SS
+    SS -->|Read| A2
+
+    A1 -.->|Blocked| S2
+    A2 -.->|Blocked| S1
+
+    style S1 fill:#ff8787
+    style S2 fill:#ff8787
+</div>
+</div>
+
+<h2>6. Scaling Considerations</h2>
+
+<h3>Resource Management</h3>
+
+<p>Multi-agent systems require careful resource planning:</p>
+
+<pre><code class="language-yaml"># Resource allocation strategy
+scaling:
+  strategy: dynamic
+
+  agent_pools:
+    research:
+      min_instances: 1
+      max_instances: 5
+      scale_on:
+        - metric: queue_depth
+          threshold: 10
+          action: scale_up
+        - metric: idle_time
+          threshold: 300s
+          action: scale_down
+
+    coding:
+      min_instances: 2
+      max_instances: 10
+      scale_on:
+        - metric: cpu_utilization
+          threshold: 80%
+          action: scale_up
+
+    review:
+      min_instances: 1
+      max_instances: 3
+      # Reviews are less frequent but critical
+      priority: high
+
+  resource_quotas:
+    total_cpu: "32"
+    total_memory: "128Gi"
+    total_gpu: "4"
+
+  cost_limits:
+    daily_llm_budget: 100.00  # USD
+    alert_threshold: 0.8  # Alert at 80%</code></pre>
+
+<h3>Concurrent Sandbox Limits</h3>
+
+<div class="diagram-container">
+<h4>Resource Pool Allocation</h4>
+<div class="mermaid">
+graph TB
+    subgraph "Resource Pool"
+        CPU["CPU: 32 cores"]
+        MEM["Memory: 128GB"]
+        GPU["GPU: 4 units"]
+    end
+
+    subgraph "Active Sandboxes"
+        S1["Sandbox 1: 4 CPU, 16GB"]
+        S2["Sandbox 2: 8 CPU, 32GB"]
+        S3["Sandbox 3: 2 CPU, 8GB"]
+        S4["Sandbox 4: 4 CPU, 16GB + 1 GPU"]
+    end
+
+    subgraph "Queue"
+        Q1["Pending: Sandbox 5"]
+        Q2["Pending: Sandbox 6"]
+    end
+
+    CPU --> S1
+    CPU --> S2
+    CPU --> S3
+    CPU --> S4
+    MEM --> S1
+    MEM --> S2
+    MEM --> S3
+    MEM --> S4
+    GPU --> S4
+</div>
+</div>
+
+<h3>Cost Optimization Strategies</h3>
+
+<pre><code class="language-python">from dataclasses import dataclass
+from enum import Enum
+
+class ModelTier(Enum):
+    FAST = "claude-3-haiku"      # $0.25/M input, $1.25/M output
+    BALANCED = "claude-sonnet-4-6"   # $3/M input, $15/M output
+    POWERFUL = "claude-opus-4"     # $15/M input, $75/M output
+
+@dataclass
+class AgentCostProfile:
+    agent_type: str
+    model_tier: ModelTier
+    estimated_tokens_per_task: int
+
+cost_profiles = {
+    "triage": AgentCostProfile("triage", ModelTier.FAST, 1000),
+    "research": AgentCostProfile("research", ModelTier.BALANCED, 5000),
+    "coding": AgentCostProfile("coding", ModelTier.BALANCED, 10000),
+    "review": AgentCostProfile("review", ModelTier.POWERFUL, 3000),
+    "orchestrator": AgentCostProfile("orchestrator", ModelTier.FAST, 500),
+}
+
+def select_model_for_task(task_complexity: str, budget_remaining: float) -> ModelTier:
+    """Dynamic model selection based on task and budget."""
+    if budget_remaining < 10.0:
+        return ModelTier.FAST
+
+    complexity_map = {
+        "simple": ModelTier.FAST,
+        "medium": ModelTier.BALANCED,
+        "complex": ModelTier.POWERFUL,
+    }
+    return complexity_map.get(task_complexity, ModelTier.BALANCED)</code></pre>
+
+<h2>7. Complete Example: Multi-Agent Coding System</h2>
+
+<p>Let's build a complete multi-agent system for software development tasks.</p>
+
+<h3>System Architecture</h3>
+
+<div class="diagram-container">
+<h4>Multi-Agent Coding System Architecture</h4>
+<div class="mermaid">
+graph TB
+    User["User Request"] --> Orch["Orchestrator Agent"]
+
+    Orch --> |Analyze| Arch["Architect Agent"]
+    Orch --> |Implement| Code["Coding Agent"]
+    Orch --> |Review| Rev["Review Agent"]
+    Orch --> |Test| Test["Test Agent"]
+
+    Arch --> |Design Doc| SharedFS[("Shared Filesystem")]
+    Code --> |Source Code| SharedFS
+    Rev --> |Review Comments| SharedFS
+    Test --> |Test Results| SharedFS
+
+    SharedFS --> |Read| Orch
+
+    Orch --> Result["Final Result"]
+
+    style Orch fill:#845ef7
+    style Arch fill:#4dabf7
+    style Code fill:#63e6be
+    style Rev fill:#ffd43b
+    style Test fill:#ff8787
+</div>
+</div>
+
+<h3>Blueprint Configurations</h3>
+
+<pre><code class="language-yaml"># blueprints/orchestrator.yaml
+name: orchestrator-agent
+version: "1.0"
+
+model:
+  provider: anthropic
+  name: claude-3-haiku  # Fast model for routing decisions
+  max_tokens: 1000
+
+sandbox:
+  type: minimal
+
+filesystem:
+  permissions:
+    - operations: ["read"]
+      paths: ["**"]
+      mode: allow
+    - operations: ["write"]
+      paths: ["orchestration/**"]
+      mode: allow
+
+network:
+  allowed_hosts: []  # No network access needed
+
+tools:
+  enabled:
+    - delegate_to_architect
+    - delegate_to_coder
+    - delegate_to_reviewer
+    - delegate_to_tester
+    - read_shared_files
+    - write_final_result</code></pre>
+
+<pre><code class="language-yaml"># blueprints/architect.yaml
+name: architect-agent
+version: "1.0"
+
+model:
+  provider: anthropic
+  name: claude-sonnet-4-6
+  max_tokens: 4000
+
+sandbox:
+  type: container
+  image: python:3.12-slim
+
+filesystem:
+  permissions:
+    - operations: ["read"]
+      paths: ["src/**", "docs/**", "requirements.txt"]
+      mode: allow
+    - operations: ["write"]
+      paths: ["shared/designs/**"]
+      mode: allow
+
+network:
+  allowed_hosts:
+    - "api.github.com"  # For reading existing patterns
+
+tools:
+  enabled:
+    - analyze_codebase
+    - create_design_doc
+    - diagram_generator</code></pre>
+
+<pre><code class="language-yaml"># blueprints/coder.yaml
+name: coding-agent
+version: "1.0"
+
+model:
+  provider: anthropic
+  name: claude-sonnet-4-6
+  max_tokens: 8000
+
+sandbox:
+  type: container
+  image: python:3.12
+
+filesystem:
+  permissions:
+    - operations: ["read"]
+      paths: ["**"]
+      mode: allow
+    - operations: ["write"]
+      paths: ["src/**", "tests/**", "shared/code/**"]
+      mode: allow
+    - operations: ["write"]
+      paths: ["config/**", ".env*"]
+      mode: deny
+
+network:
+  allowed_hosts:
+    - "pypi.org"
+    - "files.pythonhosted.org"
+
+tools:
+  enabled:
+    - read_file
+    - write_file
+    - edit_file
+    - execute
+    - pip_install
+    - run_linter</code></pre>
+
+<pre><code class="language-yaml"># blueprints/reviewer.yaml
+name: review-agent
+version: "1.0"
+
+model:
+  provider: anthropic
+  name: claude-opus-4  # Most capable for thorough review
+  max_tokens: 4000
+
+sandbox:
+  type: container
+  image: python:3.12-slim
+
+filesystem:
+  permissions:
+    - operations: ["read"]
+      paths: ["**"]
+      mode: allow
+    - operations: ["write"]
+      paths: ["shared/reviews/**"]
+      mode: allow
+
+network:
+  allowed_hosts: []
+
+tools:
+  enabled:
+    - read_file
+    - analyze_diff
+    - security_scan
+    - write_review</code></pre>
+
+<pre><code class="language-yaml"># blueprints/tester.yaml
+name: test-agent
+version: "1.0"
+
+model:
+  provider: anthropic
+  name: claude-sonnet-4-6
+  max_tokens: 4000
+
+sandbox:
+  type: container
+  image: python:3.12
+
+filesystem:
+  permissions:
+    - operations: ["read"]
+      paths: ["**"]
+      mode: allow
+    - operations: ["write"]
+      paths: ["tests/**", "shared/test_results/**"]
+      mode: allow
+
+network:
+  allowed_hosts:
+    - "pypi.org"
+
+tools:
+  enabled:
+    - read_file
+    - write_file
+    - execute
+    - pytest
+    - coverage_report</code></pre>
+
+<h3>Python Orchestration Code</h3>
+
+<pre><code class="language-python">"""
+Multi-Agent Coding System with OpenShell
+"""
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
+import asyncio
+import uuid
+
+from deepagents import create_deep_agent
+from deepagents.middleware import FilesystemMiddleware, SandboxMiddleware
+from deepagents.filesystem import LocalBackend, CompositeFilesystem
+
+
+class TaskStatus(Enum):
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+@dataclass
+class Task:
+    id: str
+    type: str
+    description: str
+    status: TaskStatus = TaskStatus.PENDING
+    result: Any = None
+    dependencies: list[str] = field(default_factory=list)
+
+
+@dataclass
+class AgentResult:
+    agent_name: str
+    task_id: str
+    success: bool
+    output: Any
+    artifacts: list[str] = field(default_factory=list)
+
+
+class MultiAgentCodingSystem:
+    """Orchestrates multiple specialized agents for software development."""
+
+    def __init__(self, workspace_path: str):
+        self.workspace = workspace_path
+        self.shared_fs = self._create_shared_filesystem()
+        self.agents = self._initialize_agents()
+        self.tasks: dict[str, Task] = {}
+        self.results: list[AgentResult] = []
+
+    def _create_shared_filesystem(self) -> CompositeFilesystem:
+        """Create filesystem with proper isolation."""
+        return CompositeFilesystem(
+            mounts={
+                "/workspace": LocalBackend(root=self.workspace),
+                "/shared": LocalBackend(
+                    root=f"{self.workspace}/shared",
+                    permissions=[
+                        {"operations": ["read", "write"], "paths": ["**"], "mode": "allow"}
+                    ]
+                ),
+            }
+        )
+
+    def _initialize_agents(self) -> dict:
+        """Initialize all specialized agents."""
+
+        # Architect Agent - designs solutions
+        architect = create_deep_agent(
+            model="anthropic:claude-sonnet-4-6",
+            system_prompt="""You are a software architect. Your responsibilities:
+            1. Analyze requirements and existing codebase
+            2. Create design documents with clear specifications
+            3. Define interfaces and data structures
+            4. Write designs to /shared/designs/
+
+            Focus on clarity, maintainability, and best practices.""",
+            middleware=[
+                FilesystemMiddleware(
+                    backend=self.shared_fs,
+                    tools=["read_file", "write_file", "ls", "glob"]
+                ),
+            ],
+        )
+
+        # Coding Agent - implements solutions
+        coder = create_deep_agent(
+            model="anthropic:claude-sonnet-4-6",
+            system_prompt="""You are a senior software developer. Your responsibilities:
+            1. Read design documents from /shared/designs/
+            2. Implement code following the specifications
+            3. Write clean, well-documented code
+            4. Save implementations to /workspace/src/
+
+            Follow existing code patterns and conventions.""",
+            middleware=[
+                FilesystemMiddleware(
+                    backend=self.shared_fs,
+                    tools=["read_file", "write_file", "edit_file", "ls", "glob", "grep"]
+                ),
+                SandboxMiddleware(
+                    image="python:3.12",
+                    tools=["execute"],
+                    network_allowed=["pypi.org"]
+                ),
+            ],
+        )
+
+        # Review Agent - reviews code quality
+        reviewer = create_deep_agent(
+            model="anthropic:claude-opus-4",
+            system_prompt="""You are a code reviewer. Your responsibilities:
+            1. Review code for correctness, security, and best practices
+            2. Check alignment with design documents
+            3. Identify potential bugs and improvements
+            4. Write review comments to /shared/reviews/
+
+            Be thorough but constructive in feedback.""",
+            middleware=[
+                FilesystemMiddleware(
+                    backend=self.shared_fs,
+                    tools=["read_file", "write_file", "ls", "glob", "grep"]
+                ),
+            ],
+        )
+
+        # Test Agent - writes and runs tests
+        tester = create_deep_agent(
+            model="anthropic:claude-sonnet-4-6",
+            system_prompt="""You are a test engineer. Your responsibilities:
+            1. Write comprehensive unit and integration tests
+            2. Execute tests and report results
+            3. Ensure adequate code coverage
+            4. Save tests to /workspace/tests/
+            5. Write results to /shared/test_results/
+
+            Aim for edge cases and failure scenarios.""",
+            middleware=[
+                FilesystemMiddleware(
+                    backend=self.shared_fs,
+                    tools=["read_file", "write_file", "edit_file", "ls", "glob"]
+                ),
+                SandboxMiddleware(
+                    image="python:3.12",
+                    tools=["execute"],
+                    network_allowed=["pypi.org"]
+                ),
+            ],
+        )
+
+        return {
+            "architect": architect,
+            "coder": coder,
+            "reviewer": reviewer,
+            "tester": tester,
+        }
+
+    async def execute_task(self, agent_name: str, task: Task) -> AgentResult:
+        """Execute a task with the specified agent."""
+        agent = self.agents[agent_name]
+        task.status = TaskStatus.IN_PROGRESS
+
+        try:
+            response = await agent.ainvoke({
+                "messages": [{"role": "user", "content": task.description}]
+            })
+
+            task.status = TaskStatus.COMPLETED
+            task.result = response
+
+            result = AgentResult(
+                agent_name=agent_name,
+                task_id=task.id,
+                success=True,
+                output=response,
+            )
+
+        except Exception as e:
+            task.status = TaskStatus.FAILED
+            task.result = str(e)
+
+            result = AgentResult(
+                agent_name=agent_name,
+                task_id=task.id,
+                success=False,
+                output=str(e),
+            )
+
+        self.results.append(result)
+        return result
+
+    async def run_development_workflow(self, requirement: str) -> dict:
+        """Run the complete development workflow."""
+
+        # Phase 1: Architecture
+        design_task = Task(
+            id=str(uuid.uuid4()),
+            type="design",
+            description=f"""Create a design document for the following requirement:
+
+{requirement}
+
+Include:
+1. High-level architecture
+2. Component breakdown
+3. Interface definitions
+4. Data structures
+5. Implementation plan
+
+Save the design to /shared/designs/design.md"""
+        )
+        self.tasks[design_task.id] = design_task
+        design_result = await self.execute_task("architect", design_task)
+
+        if not design_result.success:
+            return {"status": "failed", "phase": "design", "error": design_result.output}
+
+        # Phase 2: Implementation
+        code_task = Task(
+            id=str(uuid.uuid4()),
+            type="implementation",
+            description="""Read the design document from /shared/designs/design.md
+
+Implement the solution according to the specifications.
+- Create all necessary files in /workspace/src/
+- Follow the interfaces defined in the design
+- Add appropriate docstrings and comments
+- Handle errors gracefully""",
+            dependencies=[design_task.id]
+        )
+        self.tasks[code_task.id] = code_task
+        code_result = await self.execute_task("coder", code_task)
+
+        if not code_result.success:
+            return {"status": "failed", "phase": "implementation", "error": code_result.output}
+
+        # Phase 3: Testing (can run in parallel with review)
+        test_task = Task(
+            id=str(uuid.uuid4()),
+            type="testing",
+            description="""Read the implementation from /workspace/src/
+
+Write comprehensive tests:
+1. Unit tests for all functions
+2. Edge case testing
+3. Error handling tests
+
+Save tests to /workspace/tests/
+Run the tests and save results to /shared/test_results/results.md""",
+            dependencies=[code_task.id]
+        )
+
+        # Phase 3b: Code Review (parallel with testing)
+        review_task = Task(
+            id=str(uuid.uuid4()),
+            type="review",
+            description="""Review the implementation:
+
+1. Read design from /shared/designs/design.md
+2. Read implementation from /workspace/src/
+3. Check for:
+   - Correctness against design
+   - Security issues
+   - Performance concerns
+   - Code quality and style
+   - Error handling
+
+Save review to /shared/reviews/review.md""",
+            dependencies=[code_task.id]
+        )
+
+        self.tasks[test_task.id] = test_task
+        self.tasks[review_task.id] = review_task
+
+        # Run testing and review in parallel
+        test_result, review_result = await asyncio.gather(
+            self.execute_task("tester", test_task),
+            self.execute_task("reviewer", review_task)
+        )
+
+        return {
+            "status": "completed",
+            "results": {
+                "design": design_result.output,
+                "implementation": code_result.output,
+                "tests": test_result.output,
+                "review": review_result.output,
+            },
+            "artifacts": [
+                "/shared/designs/design.md",
+                "/workspace/src/",
+                "/workspace/tests/",
+                "/shared/test_results/results.md",
+                "/shared/reviews/review.md",
+            ]
+        }
+
+
+# Usage example
+async def main():
+    system = MultiAgentCodingSystem(workspace_path="/projects/my-app")
+
+    result = await system.run_development_workflow(
+        requirement="""
+        Build a REST API endpoint for user authentication that:
+        1. Accepts email and password
+        2. Validates credentials against a database
+        3. Returns a JWT token on success
+        4. Implements rate limiting
+        5. Logs authentication attempts
+        """
+    )
+
+    print(f"Workflow completed with status: {result['status']}")
+    if result['status'] == 'completed':
+        print(f"Artifacts created: {result['artifacts']}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())</code></pre>
+
+<h3>Execution Flow Diagram</h3>
+
+<div class="diagram-container">
+<h4>Development Workflow Execution</h4>
+<div class="mermaid">
+sequenceDiagram
+    participant U as User
+    participant O as Orchestrator
+    participant A as Architect
+    participant C as Coder
+    participant R as Reviewer
+    participant T as Tester
+    participant FS as Shared FS
+
+    U->>O: Development Request
+
+    rect rgb(200, 220, 255)
+        Note over O,A: Phase 1: Design
+        O->>A: Create design
+        A->>FS: Write design.md
+        A->>O: Design complete
+    end
+
+    rect rgb(200, 255, 220)
+        Note over O,C: Phase 2: Implementation
+        O->>C: Implement design
+        C->>FS: Read design.md
+        C->>FS: Write source code
+        C->>O: Implementation complete
+    end
+
+    rect rgb(255, 220, 200)
+        Note over O,T: Phase 3: Test and Review Parallel
+        par Testing
+            O->>T: Write and run tests
+            T->>FS: Read source code
+            T->>FS: Write tests
+            T->>FS: Write test results
+            T->>O: Tests complete
+        and Review
+            O->>R: Review code
+            R->>FS: Read design + code
+            R->>FS: Write review
+            R->>O: Review complete
+        end
+    end
+
+    O->>U: Final Result + Artifacts
+</div>
+</div>
+
+<h2>Knowledge Check</h2>
+
+<div class="quiz-container">
+<div class="quiz-question">
+<p><strong>Question 1:</strong> What is the primary benefit of having each agent in its own sandbox?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q1" value="a"> A) Faster execution speed</label>
+<label><input type="radio" name="q1" value="b"> B) Blast radius containment and credential separation</label>
+<label><input type="radio" name="q1" value="c"> C) Lower memory usage</label>
+<label><input type="radio" name="q1" value="d"> D) Simpler debugging</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - Sandbox isolation provides blast radius containment (if one agent is compromised, others remain protected) and credential separation (each agent only has access to its required credentials).</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 2:</strong> In the Supervisor pattern, how does the orchestrator interact with worker agents?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q2" value="a"> A) Direct memory access to worker state</label>
+<label><input type="radio" name="q2" value="b"> B) Shared scratchpad where all work is visible</label>
+<label><input type="radio" name="q2" value="c"> C) Workers are treated as tools, receiving only final responses</label>
+<label><input type="radio" name="q2" value="d"> D) Continuous bidirectional streaming</label>
+</div>
+<div class="quiz-answer" data-correct="c">
+<p><strong>Correct Answer: C</strong> - In the Supervisor pattern, the supervisor functions as "an agent whose tools are other agents." Workers have independent scratchpads, and only final responses are appended to the global state.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 3:</strong> Why should a Frontend Agent be blocked from accessing database credentials?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q3" value="a"> A) Frontend agents cannot parse SQL</label>
+<label><input type="radio" name="q3" value="b"> B) Principle of least privilege - it only needs CDN and package registry access</label>
+<label><input type="radio" name="q3" value="c"> C) Database connections are too slow</label>
+<label><input type="radio" name="q3" value="d"> D) Frontend agents run in the browser</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - The principle of least privilege dictates that each agent should only have access to the credentials and resources necessary for its specific role. A frontend agent needs CDN and package registries, not database access.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 4:</strong> What is the recommended way for agents to share results while maintaining isolation?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q4" value="a"> A) Direct access to each other's internal state</label>
+<label><input type="radio" name="q4" value="b"> B) Shared global variables</label>
+<label><input type="radio" name="q4" value="c"> C) Through controlled channels: message bus, shared volumes, or graph state</label>
+<label><input type="radio" name="q4" value="d"> D) HTTP calls between agent sandboxes</label>
+</div>
+<div class="quiz-answer" data-correct="c">
+<p><strong>Correct Answer: C</strong> - Agents should communicate through controlled channels such as message buses, shared volumes with permission controls, or graph state. Direct access to internal state violates isolation principles.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 5:</strong> For cost optimization, which type of agent should typically use the most capable (and expensive) model?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q5" value="a"> A) Orchestrator/Router agent</label>
+<label><input type="radio" name="q5" value="b"> B) Code generation agent</label>
+<label><input type="radio" name="q5" value="c"> C) Code review agent requiring deep analysis</label>
+<label><input type="radio" name="q5" value="d"> D) File parsing agent</label>
+</div>
+<div class="quiz-answer" data-correct="c">
+<p><strong>Correct Answer: C</strong> - Review agents that require thorough analysis benefit most from powerful models. Orchestrators should use fast, cheap models since they primarily route requests. Task complexity should drive model selection.</p>
+</div>
+</div>
+</div>
+
+<h2>Summary</h2>
+
+<div class="summary-box">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Multi-agent systems</strong> enable tool grouping, separate prompts, and modular development</li>
+<li><strong>Sandbox isolation</strong> provides credential separation, blast radius containment, and resource isolation</li>
+<li><strong>Architecture patterns</strong> include Orchestrator, Pipeline, Peer-to-Peer, and Hierarchical Delegation</li>
+<li><strong>Policy per agent</strong> implements least privilege through role-specific blueprints</li>
+<li><strong>Inter-agent communication</strong> flows through controlled channels, never direct state access</li>
+<li><strong>Cost optimization</strong> matches model capability to task complexity</li>
+</ul>
+</div>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+    </ul>
+  </div>
+
+  </article>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0008'),
+      getLesson('0010')
+    );
+  </script>
+</body>
+</html>
