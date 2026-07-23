@@ -75,6 +75,8 @@ openshell sandbox create -- claude</code></pre>
 
 <h2>2. Linux Kernel Security Features</h2>
 
+<div class="diagram-container">
+<h4>Defense in Depth Stack</h4>
 <div class="mermaid">
 graph TB
     subgraph "Defense in Depth Stack"
@@ -95,6 +97,7 @@ graph TB
     style D fill:#ff9900,stroke:#333,stroke-width:2px
     style C fill:#ff6600,stroke:#333,stroke-width:2px
     style H fill:#0066ff,stroke:#333,stroke-width:2px
+</div>
 </div>
 
 <h3>2.1 Linux Namespaces</h3>
@@ -222,6 +225,8 @@ cap_kill           # Send signals to other processes</code></pre>
 
 <p>Landlock is a <strong>stackable Linux Security Module (LSM)</strong> that enables unprivileged processes to create security sandboxes. Unlike traditional MAC systems (SELinux, AppArmor), Landlock allows applications to sandbox themselves without system administrator involvement.</p>
 
+<div class="diagram-container">
+<h4>Traditional vs Landlock Security Models</h4>
 <div class="mermaid">
 graph LR
     subgraph "Traditional Security Models"
@@ -237,6 +242,7 @@ graph LR
     end
 
     style F fill:#00aa00,stroke:#333,stroke-width:2px
+</div>
 </div>
 
 <p><strong>Key Properties:</strong></p>
@@ -416,6 +422,8 @@ cat /sys/kernel/security/landlock/abi</code></pre>
 
 <p>OpenShell routes all sandbox egress through a CONNECT proxy gateway. This is enforced at the network namespace level - the sandbox has no direct internet access.</p>
 
+<div class="diagram-container">
+<h4>Gateway Proxy Model</h4>
 <div class="mermaid">
 sequenceDiagram
     participant Agent as AI Agent
@@ -441,6 +449,7 @@ sequenceDiagram
     else Binary Hash Mismatch
         Gateway-->>Agent: HTTP 403 (binary modified)
     end
+</div>
 </div>
 
 <h3>4.2 Binary Identification and Verification</h3>
@@ -546,6 +555,8 @@ sandbox$ curl -sS -X POST https://api.github.com/repos/octocat/hello/issues -d '
 
 <h3>5.1 Architecture Overview</h3>
 
+<div class="diagram-container">
+<h4>Policy Engine Architecture</h4>
 <div class="mermaid">
 graph TB
     subgraph "Policy Engine Architecture"
@@ -581,6 +592,7 @@ graph TB
 
     style K fill:#ffcc00,stroke:#333,stroke-width:2px
     style D fill:#00ccff,stroke:#333,stroke-width:2px
+</div>
 </div>
 
 <h3>5.2 Five Protection Layers</h3>
@@ -765,6 +777,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin</code></pre>
 
 <h2>8. Summary: Complete Security Stack</h2>
 
+<div class="diagram-container">
+<h4>Complete OpenShell Security Stack</h4>
 <div class="mermaid">
 graph TB
     subgraph "OpenShell Security Stack"
@@ -805,6 +819,7 @@ graph TB
     style F fill:#ff9900,stroke:#333,stroke-width:3px
     style G fill:#ff6600,stroke:#333,stroke-width:2px
     style B fill:#0066ff,stroke:#333,stroke-width:2px
+</div>
 </div>
 
 <hr>
@@ -863,11 +878,22 @@ graph TB
 </ul>
 
   </article>
-  <footer class="lesson-footer">
-    <div class="help-prompt">
-      <strong>Questions?</strong> Ask your teacher for clarification on any concept.
-    </div>
-    <p><a href="../reference/0001-glossary.html">View Glossary</a> | Last updated: 2026-07-22</p>
-  </footer>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0004-openshell-technical-internals.html">OpenShell Technical Internals</a></li>
+    </ul>
+  </div>
+
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0005'),
+      getLesson('0007')
+    );
+  </script>
 </body>
 </html>

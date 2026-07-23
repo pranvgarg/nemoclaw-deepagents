@@ -8,72 +8,6 @@
   <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
   <script src="../assets/mermaid-init.js"></script>
   <script src="../assets/quiz.js"></script>
-  <style>
-    .layer-deep {
-      margin: 2rem 0;
-      border: 2px solid;
-      border-radius: 12px;
-      overflow: hidden;
-    }
-    .layer-deep.network { border-color: #1a5fb4; }
-    .layer-deep.filesystem { border-color: #76b900; }
-    .layer-deep.process { border-color: #f57c00; }
-    .layer-deep.gateway { border-color: #7b1fa2; }
-    .layer-deep.inference { border-color: #c2185b; }
-
-    .layer-header {
-      padding: 1rem 1.5rem;
-      color: white;
-      font-size: 1.3rem;
-      font-weight: bold;
-    }
-    .layer-deep.network .layer-header { background: #1a5fb4; }
-    .layer-deep.filesystem .layer-header { background: #76b900; }
-    .layer-deep.process .layer-header { background: #f57c00; }
-    .layer-deep.gateway .layer-header { background: #7b1fa2; }
-    .layer-deep.inference .layer-header { background: #c2185b; }
-
-    .layer-content {
-      padding: 1.5rem;
-    }
-    .code-block {
-      background: #1e1e1e;
-      color: #d4d4d4;
-      padding: 1rem;
-      border-radius: 4px;
-      overflow-x: auto;
-      font-family: 'Consolas', monospace;
-      font-size: 0.85rem;
-      margin: 1rem 0;
-    }
-    .code-block .comment { color: #6a9955; }
-    .code-block .keyword { color: #569cd6; }
-    .code-block .string { color: #ce9178; }
-    .upstream-downstream {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      gap: 1rem;
-      align-items: center;
-      margin: 1rem 0;
-      padding: 1rem;
-      background: #f5f5f5;
-      border-radius: 8px;
-    }
-    .upstream-downstream .arrow {
-      font-size: 2rem;
-      color: #666;
-    }
-    .tech-detail {
-      background: #fff3e0;
-      border-left: 4px solid #f57c00;
-      padding: 1rem;
-      margin: 1rem 0;
-    }
-    .tech-detail h5 {
-      margin: 0 0 0.5rem 0;
-      color: #e65100;
-    }
-  </style>
 </head>
 <body>
   <article>
@@ -1259,29 +1193,24 @@ sequenceDiagram
       </ol>
     </div>
 
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+      <li><a href="../reference/0004-openshell-technical-internals.html">OpenShell Technical Internals</a></li>
+    </ul>
+  </div>
+
   </article>
 
-  <footer class="lesson-footer">
-    <div class="lesson-nav">
-      <a href="0009-multi-agent-systems.html">← Previous: Multi-Agent Systems</a>
-      <span></span>
-    </div>
-
-    <div class="help-prompt">
-      <strong>Questions?</strong> Ask about:
-      <ul>
-        <li>Writing custom Landlock policies</li>
-        <li>Creating binary-scoped network rules</li>
-        <li>Seccomp filter syntax</li>
-        <li>Debugging policy denials</li>
-      </ul>
-    </div>
-
-    <p>
-      <a href="../reference/0001-glossary.html">View Glossary</a> |
-      <a href="../RESOURCES.md">View Resources</a> |
-      Last updated: 2026-07-22
-    </p>
-  </footer>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0009'),
+      getLesson('0011')
+    );
+  </script>
 </body>
 </html>

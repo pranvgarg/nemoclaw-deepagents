@@ -255,7 +255,9 @@ def request_approval(action_description: str) -> str:
     <h3>Sequence Diagram</h3>
     <p>The following diagram shows the complete HITL approval flow:</p>
 
-    <pre class="mermaid">
+    <div class="diagram-container">
+    <h4>HITL Approval Flow</h4>
+    <div class="mermaid">
 sequenceDiagram
     participant User
     participant Agent
@@ -263,7 +265,7 @@ sequenceDiagram
     participant Tool
     participant Checkpointer
 
-    User->>Agent: invoke(message, config)
+    User->>Agent: "invoke(message, config)"
     Agent->>Agent: Generate response with tool calls
     Agent->>HITL: Check tool calls against interrupt_on
 
@@ -273,7 +275,7 @@ sequenceDiagram
 
         Note over User: User reviews action_requests
 
-        User->>Agent: invoke(Command(resume={decisions}), config)
+        User->>Agent: "invoke(Command(resume=decisions), config)"
 
         alt Decision: approve
             HITL->>Tool: Execute with original args
@@ -292,7 +294,8 @@ sequenceDiagram
     end
 
     Agent-->>User: Final result
-    </pre>
+    </div>
+    </div>
 
     <h3>User Prompt Format</h3>
     <p>When an interrupt is triggered, the result contains structured information for the reviewer:</p>
@@ -1037,12 +1040,23 @@ if __name__ == "__main__":
         <li>Lesson 11: Production Deployment Patterns</li>
     </ul>
 </section>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0003-deepagents-code-reference.html">DeepAgents Code Reference</a></li>
+    </ul>
+  </div>
+
   </article>
-  <footer class="lesson-footer">
-    <div class="help-prompt">
-      <strong>Questions?</strong> Ask your teacher for clarification on any concept.
-    </div>
-    <p><a href="../reference/0001-glossary.html">View Glossary</a> | Last updated: 2026-07-22</p>
-  </footer>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0007'),
+      getLesson('0009')
+    );
+  </script>
 </body>
 </html>

@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 11: Harness Tuning & Policy Gateways for Domain-Specific Agents</title>
+  <link rel="stylesheet" href="../assets/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script src="../assets/mermaid-init.js"></script>
+  <script src="../assets/quiz.js"></script>
+</head>
+<body>
+  <article>
+<h1>Lesson 11: Harness Tuning & Policy Gateways for Domain-Specific Agents</h1>
+
+<p class="lesson-intro">This lesson covers how to improve agent accuracy through harness tuning (without changing model weights), how policy gateways provide deterministic enforcement, and how to design sandbox boundaries for multi-agent systems. We use a financial identity resolution system as our running example, grounded in NemoClaw's architecture.</p>
+
+<p class="citation">Primary source: <a href="https://www.langchain.com/blog/tuning-the-harness-not-the-model-a-nemotron-3-ultra-playbook">Tuning the Harness, Not the Model: A Nemotron 3 Ultra Playbook</a></p>
+
+<h2>1. What Is "The Harness"?</h2>
+
+<p>From the LangChain blog:</p>
+
+<blockquote>
+"The harness is the scaffolding around a model: system prompts, tool descriptions, and middleware around model/tool calls. Distinct from model weights."
+</blockquote>
+
+<p>The harness is everything EXCEPT the model weights. You improve accuracy by tuning these components, not by fine-tuning the model.</p>
+
+<div class="diagram-container">
+<h4>Harness vs Model vs Runtime</h4>
+<div class="mermaid">
+graph TB
+    subgraph HARNESS["THE HARNESS - what you tune"]
+        SP["System Prompts"]
+        TD["Tool Descriptions"]
+        AM["AGENTS.md Rules"]
+        SK["Skills Library"]
+        MW["Middleware"]
+    end
+
+    subgraph MODEL["THE MODEL - fixed"]
+        LLM["LLM Weights"]
+    end
+
+    subgraph RUNTIME["THE RUNTIME - OpenShell"]
+        SB["Sandbox"]
+        PE["Policy Engine"]
+        IR["Inference Router"]
+    end
+
+    SP --> LLM
+    TD --> LLM
+    AM --> SP
+    SK --> SP
+    LLM --> MW
+    MW --> SB
+    SB --> PE
+    LLM --> IR
+
+    style HARNESS fill:#e0f2fe,stroke:#0ea5e9
+    style MODEL fill:#fee2e2,stroke:#ef4444
+    style RUNTIME fill:#d1fae5,stroke:#10b981
+</div>
+</div>
+
+<h3>Why Tune the Harness Instead of Fine-Tuning?</h3>
+
+<table class="comparison-table">
+<thead>
+<tr>
+<th>Approach</th>
+<th>Fine-Tuning</th>
+<th>Harness Tuning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cost</td>
+<td>High (compute, data prep)</td>
+<td>Low (text files)</td>
+</tr>
+<tr>
+<td>Iteration Speed</td>
+<td>Days to weeks</td>
+<td>Minutes</td>
+</tr>
+<tr>
+<td>Per-Client Customization</td>
+<td>Separate model per client</td>
+<td>Different AGENTS.md per client</td>
+</tr>
+<tr>
+<td>Versioning</td>
+<td>Complex model registry</td>
+<td>Git commits</td>
+</tr>
+<tr>
+<td>Rollback</td>
+<td>Deploy previous model</td>
+<td>Revert text file</td>
+</tr>
+</tbody>
+</table>
+
+<h2>2. The Three Harness Components</h2>
+
+<h3>Component 1: AGENTS.md — Client/Domain-Specific Rules</h3>
+
+<p>From <a href="https://docs.langchain.com/oss/python/deepagents/code/configuration">DeepAgents documentation</a>:</p>
+
+<blockquote>
+"Configuration file for dcode containing user or project customizations to agent instructions. Located at <code>~/.deepagents/{agent}/AGENTS.md</code> (user) or <code>{project}/.deepagents/AGENTS.md</code> (project)."
+</blockquote>
+
+<p>For a financial identity resolution system, the AGENTS.md contains client-specific rules:</p>
+
+<pre class="code-block"><span class="comment"># .deepagents/AGENTS.md (for Client A - Cash App)</span>
+
+<span class="comment">## Identity Resolution Rules</span>
+
+<span class="comment">### Field Extraction</span>
+- Customer name: Look in "Remitter Name" field, NOT "Account Holder"
+- Bank account: 10 digits for this client (not 12)
+- Invoice format: INV-XXXXX-YYYY (always this pattern)
+
+<span class="comment">### Matching Priority</span>
+1. Bank account + routing number = strongest signal
+2. Corporate email domain (not gmail/yahoo/hotmail) = high confidence
+3. Invoice reference exact match = high confidence
+4. Name fuzzy match alone = low confidence, needs corroboration
+
+<span class="comment">### Client-Specific Aliases</span>
+- "ABC Corp" also appears as "ABC Corporation" and "A.B.C. Corp"
+- Customer uses DBA names — check alias table
+
+<span class="comment">### Confidence Thresholds (for this client)</span>
+- Bank account exact match: 0.95
+- Email + name match: 0.85
+- Name fuzzy only (Jaro-Winkler &gt; 0.9): 0.60
+- Amount + date only: 0.40
+
+<span class="comment">### Escalation Triggers</span>
+- Amount exceeds $50,000
+- Customer name contains "Trust" or "Estate"
+- Multiple potential matches with similar confidence</pre>
+
+<p>This is injected into the agent's context. The LLM reads these rules and follows them. It's prompt engineering, but structured and versioned per client.</p>
+
+<h3>Component 2: Skills Library — Reusable Prompt-Behavior Modules</h3>
+
+<p>From the <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md">NemoClaw documentation</a>:</p>
+
+<blockquote>
+"Skills Library: Prompt-behavior modules (field discovery, tool ordering, grounding)"
+</blockquote>
+
+<p>Skills are task-specific prompts that the Context Builder assembles:</p>
+
+<div class="diagram-container">
+<h4>Skills Library Assembly</h4>
+<div class="mermaid">
+graph LR
+    subgraph SKILLS["Skills Library"]
+        S1["field_discovery.md"]
+        S2["exact_matching.md"]
+        S3["fuzzy_matching.md"]
+        S4["confidence_scoring.md"]
+        S5["evidence_citation.md"]
+    end
+
+    CB["Context Builder"] --> S1
+    CB --> S2
+    CB --> S3
+    CB --> S4
+    CB --> S5
+
+    S1 --> PROMPT["Assembled Prompt"]
+    S2 --> PROMPT
+    S3 --> PROMPT
+    S4 --> PROMPT
+    S5 --> PROMPT
+
+    style SKILLS fill:#f3e8ff,stroke:#a855f7
+    style CB fill:#845ef7,color:#fff
+    style PROMPT fill:#4dabf7
+</div>
+</div>
+
+<p>Example skill file:</p>
+
+<pre class="code-block"><span class="comment"># skills/field_discovery.md</span>
+
+<span class="comment">## Purpose</span>
+Extract structured fields from unstructured payment documents.
+
+<span class="comment">## Process</span>
+1. Identify document type (bank statement, remittance, invoice, check)
+2. Extract fields based on document type:
+   - Customer name (look for variations: payer, remitter, account holder)
+   - Bank account number (may be partial, may include routing)
+   - Email address (if present)
+   - Reference numbers (invoice, PO, customer ref)
+   - Amount and date
+
+3. For each extracted field:
+   - Quote the exact text from the document
+   - Note the location (page, section, field name)
+   - Flag uncertainty if ambiguous
+
+<span class="comment">## Output Format</span>
+Return extracted fields with evidence:
+{
+  "customer_name": {"value": "...", "source": "Field 'Remitter' on page 1"},
+  "bank_account": {"value": "...", "source": "Account field, partial: last 4 digits"},
+  ...
+}</pre>
+
+<p><strong>Key distinction:</strong> Skills define HOW to do something. AGENTS.md defines WHAT rules apply for this client.</p>
+
+<h3>Component 3: Tool Registry — What the Agent Can Call</h3>
+
+<p>From the <a href="https://docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md">NemoClaw documentation</a>:</p>
+
+<blockquote>
+"Tool Registry: Read-only tools available to the planner & subagents (configuration)"
+</blockquote>
+
+<p>Tool descriptions guide the LLM on WHEN and HOW to use each tool:</p>
+
+<pre class="code-block"><span class="keyword">@tool</span>
+<span class="keyword">def</span> <span class="function">lookup_customer_by_account</span>(
+    account_number: <span class="keyword">str</span>,
+    routing_number: <span class="keyword">str</span> | <span class="keyword">None</span> = <span class="keyword">None</span>
+) -&gt; list[CustomerMatch]:
+    <span class="string">"""
+    Exact match on bank account number.
+
+    Use this FIRST when you have a bank account number.
+    Returns high-confidence matches if found.
+
+    Args:
+        account_number: Full or partial account number (min 4 digits)
+        routing_number: Optional routing/sort code for disambiguation
+
+    Returns:
+        List of matching customers with confidence scores
+    """</span>
+    ...
+
+<span class="keyword">@tool</span>
+<span class="keyword">def</span> <span class="function">fuzzy_match_customer_name</span>(
+    name: <span class="keyword">str</span>,
+    threshold: <span class="keyword">float</span> = 0.8
+) -&gt; list[CustomerMatch]:
+    <span class="string">"""
+    Fuzzy match on customer name using Jaro-Winkler similarity.
+
+    Use ONLY when exact matches fail.
+    Results below 0.8 similarity should be treated with caution.
+
+    Args:
+        name: Customer name to search
+        threshold: Minimum similarity score (default 0.8)
+
+    Returns:
+        List of potential matches with similarity scores
+    """</span>
+    ...</pre>
+
+<h2>3. How the Context Builder Assembles Everything</h2>
+
+<div class="diagram-container">
+<h4>Context Builder Assembly Flow</h4>
+<div class="mermaid">
+graph TB
+    subgraph Configuration_Files["Configuration Files"]
+        AM["AGENTS.md<br/>Client-specific rules"]
+        SK["Skills/*.md<br/>Task modules"]
+        TR["Tool Registry<br/>Available tools"]
+    end
+
+    subgraph Context_Builder["Context Builder"]
+        CB["Assemble Prompt"]
+    end
+
+    subgraph Assembled_Context["Assembled Context"]
+        SYS["System Prompt"]
+        RULES["Client Rules"]
+        TOOLS["Tool Descriptions"]
+        DOC["User Document"]
+    end
+
+    AM --> CB
+    SK --> CB
+    TR --> CB
+
+    CB --> SYS
+    CB --> RULES
+    CB --> TOOLS
+    CB --> DOC
+
+    SYS --> LLM["LLM"]
+    RULES --> LLM
+    TOOLS --> LLM
+    DOC --> LLM
+
+    LLM --> OUT["Structured Output<br/>customer_id, evidence, confidence"]
+
+    style CB fill:#845ef7
+    style LLM fill:#ff8787
+    style OUT fill:#63e6be
+</div>
+</div>
+
+<p>The Context Builder creates a prompt like this:</p>
+
+<pre class="code-block">[System] You are an identity resolution agent.
+
+[Skill: field_discovery.md content]
+- Extract fields from documents...
+- Quote exact text as evidence...
+
+[Skill: matching.md content]
+- Use exact match tools FIRST...
+- Fall back to fuzzy only when needed...
+
+[Client Rules from AGENTS.md]
+- Bank account is 10 digits for this client
+- Invoice format: INV-XXXXX-YYYY
+- "ABC Corp" aliases: "ABC Corporation", "A.B.C. Corp"
+- Confidence threshold: 0.85 for auto-accept
+
+[Tools available]
+- lookup_customer_by_account: Use FIRST when you have account number
+- fuzzy_match_customer_name: Use ONLY when exact fails
+
+[Document to process]
+{actual document content}</pre>
+
+<p>Result: The same base model behaves differently per client, per domain, without fine-tuning.</p>
+
+<h2>4. Two Types of Rules: Prompt-Level vs Enforcement-Level</h2>
+
+<p>This is a critical distinction.</p>
+
+<h3>Type A: Prompt-Level Rules (Inside the Harness)</h3>
+
+<p>These are in AGENTS.md. The LLM reads them and is ASKED to follow them.</p>
+
+<pre class="code-block"><span class="comment"># AGENTS.md</span>
+- If confidence is below 0.7, flag for human review
+- Always cite evidence from the source document</pre>
+
+<p><strong>Problem:</strong> The LLM might follow these. Or it might hallucinate. It's advisory.</p>
+
+<h3>Type B: Enforcement-Level Rules (Policy Gateway)</h3>
+
+<p>These are evaluated AFTER the LLM outputs, deterministically by code (not LLM).</p>
+
+<pre class="code-block"><span class="comment"># Policy Gateway (deterministic, no LLM)</span>
+<span class="keyword">def</span> <span class="function">evaluate_policy</span>(result: IdentityMatch) -&gt; Decision:
+    <span class="keyword">if</span> result.confidence &gt;= 0.85:
+        <span class="keyword">return</span> Decision.ACCEPT
+    <span class="keyword">elif</span> result.confidence &gt;= 0.60:
+        <span class="keyword">return</span> Decision.HUMAN_REVIEW
+    <span class="keyword">else</span>:
+        <span class="keyword">return</span> Decision.REJECT
+
+    <span class="comment"># Additional rules</span>
+    <span class="keyword">if</span> result.amount &gt; 50000:
+        <span class="keyword">return</span> Decision.HUMAN_REVIEW
+
+    <span class="keyword">if</span> result.customer_id <span class="keyword">in</span> watchlist:
+        <span class="keyword">return</span> Decision.REJECT</pre>
+
+<p><strong>Key point:</strong> The LLM cannot bypass this. It doesn't matter what the LLM says — the Policy Gateway evaluates the structured output and makes the final decision.</p>
+
+<h3>Comparison</h3>
+
+<table class="comparison-table">
+<thead>
+<tr>
+<th>Aspect</th>
+<th>Prompt-Level Rules (AGENTS.md)</th>
+<th>Policy Gateway (Deterministic)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What it does</td>
+<td>Guides LLM behavior</td>
+<td>Enforces business rules</td>
+</tr>
+<tr>
+<td>Can be bypassed?</td>
+<td>Yes (hallucination, confusion)</td>
+<td>No (code execution)</td>
+</tr>
+<tr>
+<td>Use case</td>
+<td>Domain knowledge</td>
+<td>Compliance requirements</td>
+</tr>
+<tr>
+<td>Semantics</td>
+<td>"Try to do X"</td>
+<td>"X must happen"</td>
+</tr>
+<tr>
+<td>Purpose</td>
+<td>Improves quality</td>
+<td>Prevents harm</td>
+</tr>
+</tbody>
+</table>
+
+<div class="diagram-container">
+<h4>Harness vs Policy Gateway</h4>
+<div class="mermaid">
+graph TB
+    subgraph HARNESS["HARNESS - LLM can read, may not follow"]
+        AM["AGENTS.md Rules"]
+        SK["Skills"]
+        TD["Tool Descriptions"]
+    end
+
+    subgraph LLM_Processing["LLM Processing"]
+        LLM["LLM<br/>Reads rules, tries to follow"]
+    end
+
+    subgraph POLICY_GATEWAY["POLICY GATEWAY - LLM cannot bypass"]
+        PG["Deterministic Rules<br/>No LLM involved"]
+    end
+
+    AM --> LLM
+    SK --> LLM
+    TD --> LLM
+
+    LLM -->|Structured Output| PG
+
+    PG --> ACCEPT["ACCEPT"]
+    PG --> REVIEW["HUMAN REVIEW"]
+    PG --> REJECT["REJECT"]
+
+    style AM fill:#4dabf7
+    style SK fill:#4dabf7
+    style TD fill:#4dabf7
+    style LLM fill:#ff8787
+    style PG fill:#63e6be
+</div>
+</div>
+
+<h2>5. Why Both Exist: Defense in Depth</h2>
+
+<div class="decision-box">
+<strong>Example scenario:</strong>
+<ol>
+<li>AGENTS.md says: "If confidence &lt; 0.7, flag for review"</li>
+<li>LLM reads this and TRIES to follow it</li>
+<li>LLM outputs: <code>{customer_id: 123, confidence: 0.65, needs_review: true}</code></li>
+</ol>
+<p>This is the happy path. But what if the LLM hallucinates <code>confidence: 0.95</code> when evidence only supports 0.65?</p>
+<ul>
+<li>The Policy Gateway RE-EVALUATES based on actual evidence</li>
+<li>Or the Policy Gateway has its own confidence computation</li>
+<li>Catches the error before money moves</li>
+</ul>
+</div>
+
+<h2>6. Mapping to NemoClaw's Five Protection Layers</h2>
+
+<p>NemoClaw provides runtime enforcement. Here's how the harness and policy gateway map to NemoClaw's architecture:</p>
+
+<div class="diagram-container">
+<h4>NemoClaw Protection Layers</h4>
+<div class="mermaid">
+graph TB
+    subgraph Layer1_Network["Layer 1: Network - OpenShell"]
+        NET["CONNECT Proxy<br/>Binary-scoped egress"]
+    end
+
+    subgraph Layer2_Filesystem["Layer 2: Filesystem - OpenShell"]
+        FS["Landlock LSM<br/>Path-scoped access"]
+    end
+
+    subgraph Layer3_Process["Layer 3: Process - OpenShell"]
+        PROC["Capabilities + seccomp<br/>Syscall filtering"]
+    end
+
+    subgraph Layer4_Gateway["Layer 4: Gateway - OpenShell"]
+        GW["Device Auth + JWT<br/>Control plane"]
+    end
+
+    subgraph Layer5_Inference["Layer 5: Inference - OpenShell"]
+        INF["Credential Injection<br/>inference.local"]
+    end
+
+    subgraph Application_Layer["Your Application Layer"]
+        HARNESS["Harness<br/>AGENTS.md, Skills, Tools"]
+        POLICY["Policy Gateway<br/>Business rules"]
+    end
+
+    HARNESS --> INF
+    INF --> NET
+    NET --> FS
+    FS --> PROC
+    PROC --> GW
+
+    HARNESS -->|Structured Output| POLICY
+
+    style HARNESS fill:#4dabf7
+    style POLICY fill:#63e6be
+    style NET fill:#ffd43b
+    style FS fill:#ffd43b
+    style PROC fill:#ffd43b
+    style GW fill:#ffd43b
+    style INF fill:#ffd43b
+</div>
+</div>
+
+<h3>What Each Layer Protects Against</h3>
+
+<table class="comparison-table">
+<thead>
+<tr>
+<th>Layer</th>
+<th>Threat Mitigated</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Network (Proxy)</td>
+<td>Data exfiltration</td>
+<td>Agent can only reach your database, not evil.com</td>
+</tr>
+<tr>
+<td>Filesystem (Landlock)</td>
+<td>Credential theft</td>
+<td>Agent cannot read /etc/passwd or ~/.ssh/</td>
+</tr>
+<tr>
+<td>Process (Capabilities)</td>
+<td>Privilege escalation</td>
+<td>Agent cannot ptrace other processes</td>
+</tr>
+<tr>
+<td>Gateway (Auth)</td>
+<td>Unauthorized control</td>
+<td>Admin operations require manual approval</td>
+</tr>
+<tr>
+<td>Inference (Routing)</td>
+<td>API key leakage</td>
+<td>Agent never sees your OpenAI key</td>
+</tr>
+<tr>
+<td>Harness (Prompt)</td>
+<td>Domain errors</td>
+<td>Agent follows client-specific rules</td>
+</tr>
+<tr>
+<td>Policy Gateway</td>
+<td>Business logic errors</td>
+<td>High-value transactions require human review</td>
+</tr>
+</tbody>
+</table>
+
+<h2>7. Policy Gateway Implementation Options</h2>
+
+<h3>Option A: Plain Python</h3>
+
+<pre class="code-block"><span class="keyword">from</span> dataclasses <span class="keyword">import</span> dataclass
+<span class="keyword">from</span> enum <span class="keyword">import</span> Enum
+
+<span class="keyword">class</span> <span class="function">Decision</span>(Enum):
+    ACCEPT = <span class="string">"accept"</span>
+    REVIEW = <span class="string">"review"</span>
+    REJECT = <span class="string">"reject"</span>
+
+<span class="keyword">@dataclass</span>
+<span class="keyword">class</span> <span class="function">PolicyResult</span>:
+    decision: Decision
+    reason: <span class="keyword">str</span>
+    escalation_queue: <span class="keyword">str</span> | <span class="keyword">None</span> = <span class="keyword">None</span>
+
+<span class="keyword">def</span> <span class="function">policy_gateway</span>(match_result: <span class="keyword">dict</span>, client_rules: <span class="keyword">dict</span>) -&gt; PolicyResult:
+    <span class="string">"""Deterministic policy evaluation. No LLM."""</span>
+
+    confidence = match_result.get(<span class="string">"confidence"</span>, 0)
+    amount = match_result.get(<span class="string">"amount"</span>, 0)
+    customer_id = match_result.get(<span class="string">"customer_id"</span>)
+
+    <span class="comment"># Rule 1: Confidence thresholds</span>
+    accept_threshold = client_rules.get(<span class="string">"accept_threshold"</span>, 0.85)
+    review_threshold = client_rules.get(<span class="string">"review_threshold"</span>, 0.60)
+
+    <span class="keyword">if</span> confidence &lt; review_threshold:
+        <span class="keyword">return</span> PolicyResult(Decision.REJECT, <span class="string">"Confidence below threshold"</span>)
+
+    <span class="comment"># Rule 2: Amount escalation</span>
+    amount_threshold = client_rules.get(<span class="string">"amount_threshold"</span>, 50000)
+    <span class="keyword">if</span> amount &gt; amount_threshold:
+        <span class="keyword">return</span> PolicyResult(
+            Decision.REVIEW,
+            <span class="string">f"Amount ${amount} exceeds threshold"</span>,
+            escalation_queue=<span class="string">"high_value"</span>
+        )
+
+    <span class="comment"># Rule 3: Watchlist</span>
+    <span class="keyword">if</span> customer_id <span class="keyword">in</span> load_watchlist():
+        <span class="keyword">return</span> PolicyResult(Decision.REJECT, <span class="string">"Watchlist match"</span>)
+
+    <span class="comment"># Rule 4: Evidence completeness</span>
+    <span class="keyword">if not</span> match_result.get(<span class="string">"evidence"</span>):
+        <span class="keyword">return</span> PolicyResult(Decision.REVIEW, <span class="string">"Missing evidence citation"</span>)
+
+    <span class="comment"># Accept</span>
+    <span class="keyword">if</span> confidence &gt;= accept_threshold:
+        <span class="keyword">return</span> PolicyResult(Decision.ACCEPT, <span class="string">"High confidence match"</span>)
+
+    <span class="comment"># Review</span>
+    <span class="keyword">return</span> PolicyResult(Decision.REVIEW, <span class="string">"Moderate confidence, needs review"</span>)</pre>
+
+<h3>Option B: OPA (Open Policy Agent) — Same Pattern as OpenShell</h3>
+
+<p>OpenShell uses OPA for network/filesystem rules. You can use OPA for business logic too:</p>
+
+<pre class="code-block"><span class="comment"># business_policy.rego</span>
+<span class="keyword">package</span> identity_resolution
+
+<span class="keyword">default</span> decision = <span class="string">"review"</span>
+
+decision = <span class="string">"accept"</span> {
+    input.confidence &gt;= 0.85
+    input.amount &lt;= 50000
+    <span class="keyword">not</span> watchlist_check(input.customer_id)
+}
+
+decision = <span class="string">"reject"</span> {
+    input.confidence &lt; 0.50
+}
+
+decision = <span class="string">"reject"</span> {
+    watchlist_check(input.customer_id)
+}
+
+<span class="function">watchlist_check</span>(id) {
+    data.watchlist[_] == id
+}</pre>
+
+<p>The key point: whether Python or OPA, it's <strong>deterministic, not LLM-based</strong>.</p>
+
+<h2>8. Sandbox Boundary Decisions for Multi-Agent Systems</h2>
+
+<p>When you have multiple agents, you need to decide: shared sandbox or separate sandboxes?</p>
+
+<h3>Decision Framework</h3>
+
+<table class="comparison-table">
+<thead>
+<tr>
+<th>Factor</th>
+<th>Shared Sandbox OK</th>
+<th>Separate Sandbox Needed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Credential scope</td>
+<td>Same credentials</td>
+<td>Different credentials (DB vs CDN vs Cloud)</td>
+</tr>
+<tr>
+<td>Blast radius</td>
+<td>Failure acceptable to share</td>
+<td>Must contain damage independently</td>
+</tr>
+<tr>
+<td>Trust level</td>
+<td>Same trust boundary</td>
+<td>Different trust levels</td>
+</tr>
+<tr>
+<td>Resource needs</td>
+<td>Similar (CPU/memory)</td>
+<td>GPU vs minimal container</td>
+</tr>
+<tr>
+<td>Network access</td>
+<td>Same egress rules</td>
+<td>Different allowed hosts</td>
+</tr>
+</tbody>
+</table>
+
+<h3>Case Study: Identity Resolution Pipeline</h3>
+
+<div class="diagram-container">
+<h4>Identity Resolution Pipeline Sandbox Split</h4>
+<div class="mermaid">
+graph TB
+    subgraph SHARED_SANDBOX["SHARED SANDBOX - same credentials, same trust"]
+        FD["Fields Discovery Agent<br/>LLM-based"]
+        SM["Similarity Match Agent<br/>LLM-based"]
+        AI["Approximate Identity Agent<br/>LLM-based"]
+        DB[("Database<br/>Read-only access")]
+
+        FD --> DB
+        SM --> DB
+        AI --> DB
+    end
+
+    subgraph OUTSIDE_SANDBOX["OUTSIDE SANDBOX - deterministic, different trust"]
+        PG["Policy Gateway<br/>No LLM, pure rules"]
+        WL[("Watchlist<br/>Compliance data")]
+
+        PG --> WL
+    end
+
+    FD -->|Structured Output| SM
+    SM -->|Structured Output| AI
+    AI -->|Structured Output| PG
+
+    PG --> ACCEPT["ACCEPT"]
+    PG --> REVIEW["HUMAN REVIEW"]
+    PG --> REJECT["REJECT"]
+
+    style FD fill:#4dabf7
+    style SM fill:#4dabf7
+    style AI fill:#4dabf7
+    style PG fill:#63e6be
+</div>
+</div>
+
+<p><strong>Why this split?</strong></p>
+
+<ol>
+<li><strong>All LLM agents share a sandbox:</strong> They all work on the same document, same DB read access, same output format. No reason to isolate them from each other.</li>
+<li><strong>Policy Gateway outside sandbox:</strong> If an LLM is compromised via prompt injection, it cannot influence the final accept/reject decision. The gate is deterministic.</li>
+</ol>
+
+<h2>9. Nested DeepAgents and Policy Inheritance</h2>
+
+<p>From <a href="https://docs.langchain.com/oss/python/deepagents/code/overview">DeepAgents documentation</a>:</p>
+
+<blockquote>
+"The harness includes a <code>task</code> tool enabling the main agent to spawn ephemeral subagents for isolated work."
+</blockquote>
+
+<p>DeepAgents CAN spawn subagents. The question is: what sandbox do they get?</p>
+
+<h3>Policy Inheritance Rules</h3>
+
+<div class="warning-box">
+<strong>Key rule:</strong> Child can never have MORE permissions than parent. Policies only narrow, never widen.
+</div>
+
+<div class="diagram-container">
+<h4>Policy Inheritance Levels</h4>
+<div class="mermaid">
+graph TB
+    subgraph Level0_Orchestrator["Level 0: Orchestrator"]
+        L0["Policy: network=*.internal.com<br/>fs=/workspace"]
+    end
+
+    subgraph Level1_FieldDiscovery["Level 1: Field Discovery"]
+        L1["Policy: INHERITED and narrower<br/>Effective: network=db.internal.com<br/>fs=/workspace"]
+    end
+
+    subgraph Level2_NameExtractor["Level 2: Name Extractor"]
+        L2["Policy: INHERITED and even narrower<br/>Effective: network=none<br/>fs=/workspace/output"]
+    end
+
+    L0 --> L1
+    L1 --> L2
+
+    style L0 fill:#845ef7
+    style L1 fill:#4dabf7
+    style L2 fill:#63e6be
+</div>
+</div>
+
+<pre class="code-block"><span class="comment"># Parent agent with balanced policy</span>
+parent = create_deep_agent(
+    blueprint=<span class="string">"balanced"</span>,  <span class="comment"># network: [pypi, github, npm]</span>
+    ...
+)
+
+<span class="comment"># Subagent can only be same or stricter</span>
+child = parent.spawn_subagent(
+    prompt=<span class="string">"..."</span>,
+    policy_override={
+        <span class="string">"network"</span>: [<span class="string">"pypi.org"</span>],  <span class="comment"># OK: subset of parent</span>
+        <span class="comment"># "network": ["pypi.org", "evil.com"]  # BLOCKED: exceeds parent</span>
+    }
+)</pre>
+
+<h2>10. Complete Implementation Flow</h2>
+
+<div class="diagram-container">
+<h4>Complete Implementation Sequence</h4>
+<div class="mermaid">
+sequenceDiagram
+    participant U as User/System
+    participant CB as Context Builder
+    participant LLM as LLM in Sandbox
+    participant DB as Database Tools
+    participant PG as Policy Gateway
+    participant HQ as Human Review Queue
+
+    U->>CB: Document + Client ID
+
+    Note over CB: Load client AGENTS.md<br/>Load relevant skills<br/>Load tool descriptions
+
+    CB->>LLM: Assembled prompt + document
+
+    loop Tool Calls
+        LLM->>DB: lookup_customer_by_account
+        DB-->>LLM: CustomerMatch list
+        LLM->>DB: fuzzy_match_customer_name
+        DB-->>LLM: CustomerMatch list
+    end
+
+    LLM-->>PG: customer_id, evidence, confidence
+
+    Note over PG: Deterministic evaluation<br/>No LLM involved
+
+    alt confidence >= 0.85
+        PG-->>U: ACCEPT
+    else 0.60 <= confidence < 0.85
+        PG-->>HQ: HUMAN REVIEW
+        HQ-->>U: Human decision
+    else confidence < 0.60
+        PG-->>U: REJECT
+    end
+</div>
+</div>
+
+<h2>11. Practical Implementation Steps</h2>
+
+<h3>Step 1: Create Bare-Bone Agents (Pre-Created, Not Spawned)</h3>
+
+<pre class="code-block"><span class="keyword">from</span> deepagents <span class="keyword">import</span> create_deep_agent
+
+<span class="comment"># Create agents at startup (not spawned dynamically)</span>
+field_discovery_agent = create_deep_agent(
+    model=<span class="string">"anthropic:claude-sonnet-4-20250514"</span>,
+    tools=[],  <span class="comment"># No tools, just extraction</span>
+    system_prompt=load_skill(<span class="string">"field_discovery.md"</span>)
+)
+
+matching_agent = create_deep_agent(
+    model=<span class="string">"anthropic:claude-sonnet-4-20250514"</span>,
+    tools=[
+        lookup_customer_by_account,
+        lookup_customer_by_email,
+        fuzzy_match_customer_name,
+    ],
+    system_prompt=load_skill(<span class="string">"matching.md"</span>)
+)</pre>
+
+<h3>Step 2: Build Context Builder</h3>
+
+<pre class="code-block"><span class="keyword">def</span> <span class="function">build_context</span>(client_id: <span class="keyword">str</span>, document: <span class="keyword">str</span>) -&gt; <span class="keyword">str</span>:
+    <span class="string">"""Context Builder: assemble prompt from components."""</span>
+
+    <span class="comment"># Load client-specific rules</span>
+    agents_md = load_file(<span class="string">f"clients/{client_id}/AGENTS.md"</span>)
+
+    <span class="comment"># Load relevant skills</span>
+    skills = [
+        load_skill(<span class="string">"field_discovery.md"</span>),
+        load_skill(<span class="string">"matching.md"</span>),
+        load_skill(<span class="string">"confidence_scoring.md"</span>),
+    ]
+
+    <span class="comment"># Assemble context</span>
+    <span class="keyword">return</span> <span class="string">f"""
+{chr(10).join(skills)}
+
+## Client-Specific Rules
+{agents_md}
+
+## Document to Process
+{document}
+"""</span></pre>
+
+<h3>Step 3: Add Policy Gateway</h3>
+
+<p>(See Section 7 for full implementation)</p>
+
+<h3>Step 4: Compose the Pipeline</h3>
+
+<pre class="code-block"><span class="keyword">async def</span> <span class="function">process_identity_resolution</span>(
+    client_id: <span class="keyword">str</span>,
+    document: <span class="keyword">str</span>
+) -&gt; <span class="keyword">dict</span>:
+    <span class="string">"""Main pipeline: agents → policy gateway."""</span>
+
+    <span class="comment"># Load client config</span>
+    client_rules = load_client_rules(client_id)
+
+    <span class="comment"># Build context with client-specific AGENTS.md</span>
+    context = build_context(client_id, document)
+
+    <span class="comment"># Agent 1: Field Discovery</span>
+    fields = <span class="keyword">await</span> field_discovery_agent.ainvoke({
+        <span class="string">"messages"</span>: [{<span class="string">"role"</span>: <span class="string">"user"</span>, <span class="string">"content"</span>: context}]
+    })
+
+    <span class="comment"># Agent 2: Matching (with extracted fields)</span>
+    match_result = <span class="keyword">await</span> matching_agent.ainvoke({
+        <span class="string">"messages"</span>: [{<span class="string">"role"</span>: <span class="string">"user"</span>, <span class="string">"content"</span>: <span class="string">f"""
+Given these extracted fields:
+{fields}
+
+Find the matching customer using the available tools.
+Return: customer_id, evidence (with citations), confidence score.
+"""</span>}]
+    })
+
+    <span class="comment"># Policy Gateway: Deterministic decision</span>
+    policy_result = policy_gateway(match_result, client_rules)
+
+    <span class="keyword">return</span> {
+        <span class="string">"fields"</span>: fields,
+        <span class="string">"match"</span>: match_result,
+        <span class="string">"decision"</span>: policy_result.decision.value,
+        <span class="string">"reason"</span>: policy_result.reason,
+        <span class="string">"queue"</span>: policy_result.escalation_queue,
+    }</pre>
+
+<h3>Step 5: Later — Wrap with NemoClaw/OpenShell</h3>
+
+<pre class="code-block"><span class="comment"># blueprint.yaml</span>
+name: identity-resolution-agent
+version: <span class="string">"1.0"</span>
+
+sandbox:
+  type: container
+  image: python:3.12-slim
+
+filesystem:
+  permissions:
+    - operations: [<span class="string">"read"</span>]
+      paths: [<span class="string">"clients/*/AGENTS.md"</span>, <span class="string">"skills/*.md"</span>]
+      mode: allow
+    - operations: [<span class="string">"read"</span>, <span class="string">"write"</span>]
+      paths: [<span class="string">"/workspace/output/**"</span>]
+      mode: allow
+
+network:
+  allowed_hosts:
+    - <span class="string">"database.internal:5432"</span>  <span class="comment"># Your single database</span>
+  blocked_hosts:
+    - <span class="string">"*"</span>  <span class="comment"># Block everything else</span>
+
+inference:
+  providers:
+    - anthropic
+  credential_injection: <span class="keyword">true</span>  <span class="comment"># API keys stay on host</span></pre>
+
+<p>The agents stay the same. OpenShell adds:</p>
+<ul>
+<li>Network isolation (only database access)</li>
+<li>Filesystem isolation (only config and output)</li>
+<li>Credential isolation (API keys injected, not in sandbox)</li>
+</ul>
+
+<h2>Knowledge Check</h2>
+
+<div class="quiz-container">
+<div class="quiz-question">
+<p><strong>Question 1:</strong> What is the primary difference between prompt-level rules (AGENTS.md) and the Policy Gateway?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q1" value="a"> A) AGENTS.md is faster to execute than the Policy Gateway</label>
+<label><input type="radio" name="q1" value="b"> B) AGENTS.md guides LLM behavior; Policy Gateway enforces rules deterministically</label>
+<label><input type="radio" name="q1" value="c"> C) Policy Gateway uses a more powerful LLM than AGENTS.md</label>
+<label><input type="radio" name="q1" value="d"> D) AGENTS.md is for developers; Policy Gateway is for end users</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - AGENTS.md rules are read by the LLM, which may or may not follow them. The Policy Gateway is deterministic code that evaluates structured output — the LLM cannot bypass it.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 2:</strong> According to the harness tuning approach, what do you modify to improve domain-specific accuracy?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q2" value="a"> A) The model weights through fine-tuning on domain data</label>
+<label><input type="radio" name="q2" value="b"> B) System prompts, tool descriptions, and AGENTS.md rules</label>
+<label><input type="radio" name="q2" value="c"> C) The inference temperature and sampling parameters</label>
+<label><input type="radio" name="q2" value="d"> D) The OpenShell sandbox configuration only</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - The harness is "the scaffolding around a model: system prompts, tool descriptions, and middleware." You improve accuracy by tuning these components, not by fine-tuning model weights.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 3:</strong> When should multiple agents share a single sandbox vs have separate sandboxes?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q3" value="a"> A) Share when they need different credentials; separate when same credentials</label>
+<label><input type="radio" name="q3" value="b"> B) Share when same trust boundary and credentials; separate when different trust levels</label>
+<label><input type="radio" name="q3" value="c"> C) Always use separate sandboxes for security</label>
+<label><input type="radio" name="q3" value="d"> D) Always share sandboxes for performance</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - Agents can share a sandbox when they operate in the same trust boundary with the same credentials. Use separate sandboxes when agents have different credential needs, trust levels, or when blast radius containment is critical.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 4:</strong> What happens to policy permissions when a DeepAgent spawns a subagent?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q4" value="a"> A) The subagent gets the same permissions as the parent</label>
+<label><input type="radio" name="q4" value="b"> B) The subagent gets expanded permissions for its specific task</label>
+<label><input type="radio" name="q4" value="c"> C) The subagent can only have equal or narrower permissions than the parent</label>
+<label><input type="radio" name="q4" value="d"> D) The subagent has no permissions until explicitly granted</label>
+</div>
+<div class="quiz-answer" data-correct="c">
+<p><strong>Correct Answer: C</strong> - Policy inheritance follows the principle: child can never have MORE permissions than parent. Policies only narrow, never widen. This prevents privilege escalation through subagent spawning.</p>
+</div>
+</div>
+
+<div class="quiz-question">
+<p><strong>Question 5:</strong> Why should the Policy Gateway be "outside the sandbox" in financial systems?</p>
+<div class="quiz-options">
+<label><input type="radio" name="q5" value="a"> A) To improve performance by avoiding sandbox overhead</label>
+<label><input type="radio" name="q5" value="b"> B) So that a compromised LLM cannot influence accept/reject decisions</label>
+<label><input type="radio" name="q5" value="c"> C) Because the Policy Gateway needs network access the sandbox blocks</label>
+<label><input type="radio" name="q5" value="d"> D) To allow the Policy Gateway to modify the database directly</label>
+</div>
+<div class="quiz-answer" data-correct="b">
+<p><strong>Correct Answer: B</strong> - If an LLM is compromised via prompt injection, it cannot influence the final accept/reject decision when the Policy Gateway is outside the sandbox. The gate is deterministic and not subject to LLM manipulation.</p>
+</div>
+</div>
+</div>
+
+<h2>Summary</h2>
+
+<div class="summary-box">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>The harness</strong> is everything except model weights: prompts, tools, middleware, AGENTS.md</li>
+<li><strong>AGENTS.md</strong> provides client-specific rules the LLM reads and tries to follow</li>
+<li><strong>Skills</strong> are reusable prompt-behavior modules for specific tasks</li>
+<li><strong>Tool descriptions</strong> guide the LLM on when and how to use each tool</li>
+<li><strong>Context Builder</strong> assembles all components into a complete prompt</li>
+<li><strong>Policy Gateway</strong> is deterministic code that enforces rules the LLM cannot bypass</li>
+<li><strong>Defense in depth:</strong> prompt-level rules improve quality; policy gateway prevents harm</li>
+<li><strong>Sandbox decisions:</strong> share when same trust/credentials; separate when different</li>
+<li><strong>Nested agents:</strong> child permissions ≤ parent permissions (never wider)</li>
+<li><strong>NemoClaw layers</strong> provide runtime enforcement; harness provides domain guidance</li>
+</ul>
+</div>
+
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0003-deepagents-code-reference.html">DeepAgents Code Reference</a></li>
+    </ul>
+  </div>
+
+  </article>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0010'),
+      getLesson('0012')
+    );
+  </script>
+</body>
+</html>

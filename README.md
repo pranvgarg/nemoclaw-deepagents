@@ -4,7 +4,7 @@ Interactive lessons for understanding NVIDIA's NemoClaw, OpenShell sandboxing, a
 
 ## What's Inside
 
-10 comprehensive HTML lessons with Mermaid diagrams, code examples, and interactive quizzes:
+12 comprehensive HTML lessons with Mermaid diagrams, code examples, and interactive quizzes:
 
 | Lesson | Topic |
 |--------|-------|
@@ -18,6 +18,8 @@ Interactive lessons for understanding NVIDIA's NemoClaw, OpenShell sandboxing, a
 | 08 | Human-in-the-Loop Deep Dive |
 | 09 | Multi-Agent Systems |
 | 10 | Five Protection Layers Deep Dive |
+| 11 | Harness Tuning & Policy Gateways |
+| 12 | Sandbox Deployment Options & Kubernetes |
 
 ## Quick Start
 

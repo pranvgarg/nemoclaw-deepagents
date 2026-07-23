@@ -50,6 +50,24 @@
   <h1>Glossary: NemoClaw Ecosystem</h1>
   <p class="citation">Reference document for the NemoClaw teaching workspace. Print-friendly.</p>
 
+  <div class="related-lessons">
+    <h4>Used in Lessons</h4>
+    <p>This glossary supports all lessons:
+      <a href="../lessons/0001-fundamentals.html">1</a>,
+      <a href="../lessons/0002-architecture-deep-dive.html">2</a>,
+      <a href="../lessons/0003-security-model-and-policy-tiers.html">3</a>,
+      <a href="../lessons/0004-tool-comparison-dcode-vs-claude-code.html">4</a>,
+      <a href="../lessons/0005-deepagents-technical-deep-dive.html">5</a>,
+      <a href="../lessons/0006-sandbox-technical-implementation.html">6</a>,
+      <a href="../lessons/0007-blueprint-to-agent-flow.html">7</a>,
+      <a href="../lessons/0008-human-in-the-loop-deep-dive.html">8</a>,
+      <a href="../lessons/0009-memory-and-context-management.html">9</a>,
+      <a href="../lessons/0010-five-protection-layers-deep-dive.html">10</a>,
+      <a href="../lessons/0011-harness-tuning-and-policy-gateways.html">11</a>,
+      <a href="../lessons/0012-sandbox-deployment-options-and-kubernetes.html">12</a>
+    </p>
+  </div>
+
   <h2>Core Components</h2>
 
   <div class="glossary-term">
@@ -319,6 +337,96 @@
     <div class="term-definition">
       Configuration file for dcode containing user or project customizations to agent instructions. Located at ~/.deepagents/{agent}/AGENTS.md (user) or {project}/.deepagents/AGENTS.md (project).
       <div class="term-source">Source: docs.langchain.com/oss/python/deepagents/code/configuration</div>
+    </div>
+  </div>
+
+  <h2>Harness Components</h2>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Harness</span>
+      <span class="term-category">Architecture</span>
+    </div>
+    <div class="term-definition">
+      The scaffolding around a model: system prompts, tool descriptions, and middleware around model/tool calls. Distinct from model weights. "Tuning the harness, not the model" means adapting this scaffolding to improve domain-specific accuracy without fine-tuning.
+      <div class="term-source">Source: langchain.com/blog/tuning-the-harness-not-the-model-a-nemotron-3-ultra-playbook</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Context Builder</span>
+      <span class="term-category">Component</span>
+    </div>
+    <div class="term-definition">
+      Component that assembles the complete prompt from skills, AGENTS.md rules, tool descriptions, and user input. Combines all harness components into a single context for the LLM.
+      <div class="term-source">Source: NemoClaw architecture documentation</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Skills Library</span>
+      <span class="term-category">Component</span>
+    </div>
+    <div class="term-definition">
+      Collection of prompt-behavior modules that define HOW to approach specific tasks. Examples: field_discovery.md, exact_matching.md, confidence_scoring.md. Skills are task-specific; AGENTS.md is client-specific.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/about/ecosystem.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Tool Registry</span>
+      <span class="term-category">Component</span>
+    </div>
+    <div class="term-definition">
+      Configuration of read-only tools available to the planner and subagents. Tool descriptions guide the LLM on WHEN and HOW to use each tool, and are a key part of harness tuning.
+      <div class="term-source">Source: docs.nvidia.com/nemoclaw/user-guide/openclaw/get-started/quickstart.md</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Policy Gateway</span>
+      <span class="term-category">Component</span>
+    </div>
+    <div class="term-definition">
+      Deterministic rule evaluation component that runs AFTER LLM processing. Evaluates structured output against business rules to produce ACCEPT/REVIEW/REJECT decisions. Critical distinction: the LLM cannot bypass it. Can be implemented in Python or OPA (Open Policy Agent).
+      <div class="term-source">Source: Multi-agent system design patterns for financial services</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Prompt-Level Rules</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      Rules defined in AGENTS.md that the LLM reads and is ASKED to follow. Advisory in nature — the LLM might follow them or might not. Used for domain knowledge and guidance. Contrast with enforcement-level rules in the Policy Gateway.
+      <div class="term-source">Source: DeepAgents architecture documentation</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Enforcement-Level Rules</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      Rules evaluated deterministically by code (not LLM) after the agent produces output. Mandatory in nature — cannot be bypassed. Used for compliance requirements and business logic that must be enforced regardless of LLM behavior.
+      <div class="term-source">Source: Multi-agent system design patterns for financial services</div>
+    </div>
+  </div>
+
+  <div class="glossary-term">
+    <div>
+      <span class="term-name">Policy Inheritance</span>
+      <span class="term-category">Pattern</span>
+    </div>
+    <div class="term-definition">
+      Rule for nested agents: child can never have MORE permissions than parent. Policies only narrow, never widen. Prevents privilege escalation through subagent spawning. Example: parent has network=[*.internal.com], child can have network=[db.internal.com] but not network=[*.external.com].
+      <div class="term-source">Source: Sandbox security best practices</div>
     </div>
   </div>
 

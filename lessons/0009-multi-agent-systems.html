@@ -34,37 +34,42 @@
 
 <h3>Division of Responsibilities</h3>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Monolithic vs Multi-Agent Architecture</h4>
+<div class="mermaid">
 graph TB
     subgraph "Monolithic Agent"
-        MA[Single Agent]
-        MA --> T1[Database Tools]
-        MA --> T2[API Tools]
-        MA --> T3[File Tools]
-        MA --> T4[Testing Tools]
-        MA --> T5[Deploy Tools]
+        MA["Single Agent"]
+        MA --> T1["Database Tools"]
+        MA --> T2["API Tools"]
+        MA --> T3["File Tools"]
+        MA --> T4["Testing Tools"]
+        MA --> T5["Deploy Tools"]
     end
 
     subgraph "Multi-Agent System"
-        O[Orchestrator]
-        O --> DA[Database Agent]
-        O --> AA[API Agent]
-        O --> FA[File Agent]
-        O --> TA[Test Agent]
-        O --> DEA[Deploy Agent]
-        DA --> DT[DB Tools]
-        AA --> AT[API Tools]
-        FA --> FT[File Tools]
-        TA --> TT[Test Tools]
-        DEA --> DET[Deploy Tools]
+        O["Orchestrator"]
+        O --> DA["Database Agent"]
+        O --> AA["API Agent"]
+        O --> FA["File Agent"]
+        O --> TA["Test Agent"]
+        O --> DEA["Deploy Agent"]
+        DA --> DT["DB Tools"]
+        AA --> AT["API Tools"]
+        FA --> FT["File Tools"]
+        TA --> TT["Test Tools"]
+        DEA --> DET["Deploy Tools"]
     end
-</pre>
+</div>
+</div>
 
 <h3>Parallel Execution</h3>
 
 <p>Multi-agent systems enable concurrent processing of independent subtasks:</p>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Parallel Task Execution</h4>
+<div class="mermaid">
 sequenceDiagram
     participant O as Orchestrator
     participant FA as Frontend Agent
@@ -78,7 +83,8 @@ sequenceDiagram
     BA-->>-O: Endpoint complete
     O->>+TA: Run integration tests
     TA-->>-O: Tests passed
-</pre>
+</div>
+</div>
 
 <h2>2. Isolation Benefits</h2>
 
@@ -101,58 +107,64 @@ sequenceDiagram
 
 <h3>Credential Separation</h3>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Credential Isolation Per Sandbox</h4>
+<div class="mermaid">
 graph TB
     subgraph "Agent 1 Sandbox"
-        A1[Frontend Agent]
-        C1[CDN Credentials]
-        C2[Analytics Key]
+        A1["Frontend Agent"]
+        C1["CDN Credentials"]
+        C2["Analytics Key"]
     end
 
     subgraph "Agent 2 Sandbox"
-        A2[Backend Agent]
-        C3[Database Credentials]
-        C4[API Keys]
+        A2["Backend Agent"]
+        C3["Database Credentials"]
+        C4["API Keys"]
     end
 
     subgraph "Agent 3 Sandbox"
-        A3[DevOps Agent]
-        C5[Cloud Credentials]
-        C6[Deploy Keys]
+        A3["DevOps Agent"]
+        C5["Cloud Credentials"]
+        C6["Deploy Keys"]
     end
 
     A1 -.->|No Access| C3
     A2 -.->|No Access| C5
     A3 -.->|No Access| C1
-</pre>
+</div>
+</div>
 
 <h3>Blast Radius Containment</h3>
 
 <p>If one agent is compromised or malfunctions, the damage is contained to its sandbox:</p>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Sandbox Isolation Prevents Damage Spread</h4>
+<div class="mermaid">
 graph TB
     subgraph "Compromised Sandbox"
         style CA fill:#ff6b6b
-        CA[Compromised Agent]
-        CD[Limited Damage]
+        CA["Compromised Agent"]
+        CD["Limited Damage"]
     end
 
     subgraph "Protected Sandbox 1"
         style PA1 fill:#51cf66
-        PA1[Agent 1]
-        PD1[Protected Data]
+        PA1["Agent 1"]
+        PD1["Protected Data"]
     end
 
     subgraph "Protected Sandbox 2"
         style PA2 fill:#51cf66
-        PA2[Agent 2]
-        PD2[Protected Data]
+        PA2["Agent 2"]
+        PD2["Protected Data"]
     end
 
     CA -->|Blocked| PA1
     CA -->|Blocked| PA2
-</pre>
+</div>
+</div>
 
 <h3>Resource Isolation</h3>
 
@@ -186,19 +198,22 @@ sandbox:
 
 <p>A central supervisor agent routes tasks to specialized worker agents. The supervisor functions as "an agent whose tools are other agents."</p>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Orchestrator Routing Pattern</h4>
+<div class="mermaid">
 graph TB
-    U[User Request] --> O[Orchestrator Agent]
-    O --> |Route| A1[Research Agent]
-    O --> |Route| A2[Coding Agent]
-    O --> |Route| A3[Review Agent]
+    U["User Request"] --> O["Orchestrator Agent"]
+    O --> |Route| A1["Research Agent"]
+    O --> |Route| A2["Coding Agent"]
+    O --> |Route| A3["Review Agent"]
     A1 --> |Result| O
     A2 --> |Result| O
     A3 --> |Result| O
-    O --> R[Final Response]
+    O --> R["Final Response"]
 
     style O fill:#4dabf7
-</pre>
+</div>
+</div>
 
 <pre><code class="language-python">from deepagents import create_deep_agent
 from deepagents.middleware import SubAgentMiddleware
@@ -236,19 +251,22 @@ orchestrator = create_deep_agent(
 
 <p>Agents are arranged in a linear sequence, each processing and passing results to the next:</p>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Sequential Pipeline Flow</h4>
+<div class="mermaid">
 graph LR
-    I[Input] --> A1[Parser Agent]
-    A1 --> A2[Analyzer Agent]
-    A2 --> A3[Generator Agent]
-    A3 --> A4[Validator Agent]
-    A4 --> O[Output]
+    I["Input"] --> A1["Parser Agent"]
+    A1 --> A2["Analyzer Agent"]
+    A2 --> A3["Generator Agent"]
+    A3 --> A4["Validator Agent"]
+    A4 --> O["Output"]
 
     style A1 fill:#74c0fc
     style A2 fill:#63e6be
     style A3 fill:#ffd43b
     style A4 fill:#ff8787
-</pre>
+</div>
+</div>
 
 <pre><code class="language-python">from typing import TypedDict
 
@@ -280,45 +298,51 @@ async def run_pipeline(user_input: str) -> PipelineState:
 
 <p>Agents communicate directly with each other based on task requirements:</p>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Peer-to-Peer Communication</h4>
+<div class="mermaid">
 graph TB
-    A1[Agent 1: Research] <--> A2[Agent 2: Analysis]
-    A2 <--> A3[Agent 3: Writing]
-    A3 <--> A4[Agent 4: Review]
+    A1["Agent 1: Research"] <--> A2["Agent 2: Analysis"]
+    A2 <--> A3["Agent 3: Writing"]
+    A3 <--> A4["Agent 4: Review"]
     A4 <--> A1
     A1 <--> A3
     A2 <--> A4
-</pre>
+</div>
+</div>
 
 <h3>Hierarchical Delegation</h3>
 
 <p>Nested teams where managers coordinate sub-teams, which may contain their own sub-agents:</p>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Hierarchical Team Structure</h4>
+<div class="mermaid">
 graph TB
-    CEO[Project Lead Agent]
+    CEO["Project Lead Agent"]
 
-    CEO --> M1[Frontend Manager]
-    CEO --> M2[Backend Manager]
-    CEO --> M3[QA Manager]
+    CEO --> M1["Frontend Manager"]
+    CEO --> M2["Backend Manager"]
+    CEO --> M3["QA Manager"]
 
-    M1 --> F1[UI Agent]
-    M1 --> F2[Styling Agent]
-    M1 --> F3[UX Agent]
+    M1 --> F1["UI Agent"]
+    M1 --> F2["Styling Agent"]
+    M1 --> F3["UX Agent"]
 
-    M2 --> B1[API Agent]
-    M2 --> B2[Database Agent]
-    M2 --> B3[Auth Agent]
+    M2 --> B1["API Agent"]
+    M2 --> B2["Database Agent"]
+    M2 --> B3["Auth Agent"]
 
-    M3 --> Q1[Unit Test Agent]
-    M3 --> Q2[Integration Agent]
-    M3 --> Q3[E2E Agent]
+    M3 --> Q1["Unit Test Agent"]
+    M3 --> Q2["Integration Agent"]
+    M3 --> Q3["E2E Agent"]
 
     style CEO fill:#845ef7
     style M1 fill:#4dabf7
     style M2 fill:#4dabf7
     style M3 fill:#4dabf7
-</pre>
+</div>
+</div>
 
 <h2>4. Policy Per Agent</h2>
 
@@ -443,24 +467,26 @@ tools:
 
 <h3>Role-Based Network Access Diagram</h3>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Network Access by Agent Role</h4>
+<div class="mermaid">
 graph TB
     subgraph "Internet"
-        CDN[CDN Services]
-        PKG[Package Registries]
-        CLOUD[Cloud Providers]
+        CDN["CDN Services"]
+        PKG["Package Registries"]
+        CLOUD["Cloud Providers"]
     end
 
     subgraph "Internal Network"
-        DB[(Database)]
-        CACHE[(Redis)]
-        API[Internal APIs]
+        DB[("Database")]
+        CACHE[("Redis")]
+        API["Internal APIs"]
     end
 
     subgraph "Agent Sandboxes"
-        FA[Frontend Agent]
-        BA[Backend Agent]
-        DA[DevOps Agent]
+        FA["Frontend Agent"]
+        BA["Backend Agent"]
+        DA["DevOps Agent"]
     end
 
     FA -->|Allowed| CDN
@@ -480,7 +506,8 @@ graph TB
     style FA fill:#74c0fc
     style BA fill:#63e6be
     style DA fill:#ffd43b
-</pre>
+</div>
+</div>
 
 <h2>5. Inter-Agent Communication</h2>
 
@@ -495,10 +522,12 @@ graph TB
 <li>State machines perspective: agents as states, connections as transition matrices</li>
 </ul>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Shared State Communication</h4>
+<div class="mermaid">
 graph TB
     subgraph "State Management"
-        S[Shared State]
+        S["Shared State"]
         S --> |Read| A1
         S --> |Read| A2
         S --> |Read| A3
@@ -507,10 +536,11 @@ graph TB
         A3 --> |Write| S
     end
 
-    A1[Agent 1]
-    A2[Agent 2]
-    A3[Agent 3]
-</pre>
+    A1["Agent 1"]
+    A2["Agent 2"]
+    A3["Agent 3"]
+</div>
+</div>
 
 <h3>Communication Pattern Comparison</h3>
 
@@ -634,23 +664,25 @@ bus.send(AgentMessage(
 
 <p>Agents should never access each other's internal state directly. All communication flows through controlled channels:</p>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Controlled Communication Channels</h4>
+<div class="mermaid">
 graph LR
     subgraph "Agent 1 Sandbox"
-        A1[Agent 1]
-        S1[Internal State]
+        A1["Agent 1"]
+        S1["Internal State"]
         A1 --> S1
     end
 
     subgraph "Communication Layer"
-        MB[Message Bus]
-        SV[Shared Volume]
-        SS[Shared State]
+        MB["Message Bus"]
+        SV["Shared Volume"]
+        SS["Shared State"]
     end
 
     subgraph "Agent 2 Sandbox"
-        A2[Agent 2]
-        S2[Internal State]
+        A2["Agent 2"]
+        S2["Internal State"]
         A2 --> S2
     end
 
@@ -666,7 +698,8 @@ graph LR
 
     style S1 fill:#ff8787
     style S2 fill:#ff8787
-</pre>
+</div>
+</div>
 
 <h2>6. Scaling Considerations</h2>
 
@@ -715,24 +748,26 @@ scaling:
 
 <h3>Concurrent Sandbox Limits</h3>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Resource Pool Allocation</h4>
+<div class="mermaid">
 graph TB
     subgraph "Resource Pool"
-        CPU[CPU: 32 cores]
-        MEM[Memory: 128GB]
-        GPU[GPU: 4 units]
+        CPU["CPU: 32 cores"]
+        MEM["Memory: 128GB"]
+        GPU["GPU: 4 units"]
     end
 
     subgraph "Active Sandboxes"
-        S1[Sandbox 1: 4 CPU, 16GB]
-        S2[Sandbox 2: 8 CPU, 32GB]
-        S3[Sandbox 3: 2 CPU, 8GB]
-        S4[Sandbox 4: 4 CPU, 16GB + 1 GPU]
+        S1["Sandbox 1: 4 CPU, 16GB"]
+        S2["Sandbox 2: 8 CPU, 32GB"]
+        S3["Sandbox 3: 2 CPU, 8GB"]
+        S4["Sandbox 4: 4 CPU, 16GB + 1 GPU"]
     end
 
     subgraph "Queue"
-        Q1[Pending: Sandbox 5]
-        Q2[Pending: Sandbox 6]
+        Q1["Pending: Sandbox 5"]
+        Q2["Pending: Sandbox 6"]
     end
 
     CPU --> S1
@@ -744,7 +779,8 @@ graph TB
     MEM --> S3
     MEM --> S4
     GPU --> S4
-</pre>
+</div>
+</div>
 
 <h3>Cost Optimization Strategies</h3>
 
@@ -788,30 +824,33 @@ def select_model_for_task(task_complexity: str, budget_remaining: float) -> Mode
 
 <h3>System Architecture</h3>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Multi-Agent Coding System Architecture</h4>
+<div class="mermaid">
 graph TB
-    User[User Request] --> Orch[Orchestrator Agent]
+    User["User Request"] --> Orch["Orchestrator Agent"]
 
-    Orch --> |Analyze| Arch[Architect Agent]
-    Orch --> |Implement| Code[Coding Agent]
-    Orch --> |Review| Rev[Review Agent]
-    Orch --> |Test| Test[Test Agent]
+    Orch --> |Analyze| Arch["Architect Agent"]
+    Orch --> |Implement| Code["Coding Agent"]
+    Orch --> |Review| Rev["Review Agent"]
+    Orch --> |Test| Test["Test Agent"]
 
-    Arch --> |Design Doc| SharedFS[(Shared Filesystem)]
+    Arch --> |Design Doc| SharedFS[("Shared Filesystem")]
     Code --> |Source Code| SharedFS
     Rev --> |Review Comments| SharedFS
     Test --> |Test Results| SharedFS
 
     SharedFS --> |Read| Orch
 
-    Orch --> Result[Final Result]
+    Orch --> Result["Final Result"]
 
     style Orch fill:#845ef7
     style Arch fill:#4dabf7
     style Code fill:#63e6be
     style Rev fill:#ffd43b
     style Test fill:#ff8787
-</pre>
+</div>
+</div>
 
 <h3>Blueprint Configurations</h3>
 
@@ -1310,7 +1349,9 @@ if __name__ == "__main__":
 
 <h3>Execution Flow Diagram</h3>
 
-<pre class="mermaid">
+<div class="diagram-container">
+<h4>Development Workflow Execution</h4>
+<div class="mermaid">
 sequenceDiagram
     participant U as User
     participant O as Orchestrator
@@ -1338,7 +1379,7 @@ sequenceDiagram
     end
 
     rect rgb(255, 220, 200)
-        Note over O,T: Phase 3: Test & Review (Parallel)
+        Note over O,T: Phase 3: Test and Review Parallel
         par Testing
             O->>T: Write and run tests
             T->>FS: Read source code
@@ -1354,7 +1395,8 @@ sequenceDiagram
     end
 
     O->>U: Final Result + Artifacts
-</pre>
+</div>
+</div>
 
 <h2>Knowledge Check</h2>
 
@@ -1439,15 +1481,22 @@ sequenceDiagram
 </ul>
 </div>
 
-<div class="next-lesson">
-<p><strong>Next:</strong> Lesson 10 - Production Deployment and Monitoring</p>
-</div>
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0002-architecture-diagrams.html">Architecture Diagrams</a></li>
+    </ul>
+  </div>
+
   </article>
-  <footer class="lesson-footer">
-    <div class="help-prompt">
-      <strong>Questions?</strong> Ask your teacher for clarification on any concept.
-    </div>
-    <p><a href="../reference/0001-glossary.html">View Glossary</a> | Last updated: 2026-07-22</p>
-  </footer>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(
+      getLesson('0008'),
+      getLesson('0010')
+    );
+  </script>
 </body>
 </html>

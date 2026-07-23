@@ -8,45 +8,6 @@
   <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
   <script src="../assets/mermaid-init.js"></script>
   <script src="../assets/quiz.js"></script>
-  <style>
-    .code-block {
-      background: #1e1e1e;
-      color: #d4d4d4;
-      padding: 1.5rem;
-      border-radius: 8px;
-      overflow-x: auto;
-      font-family: 'Consolas', 'Monaco', monospace;
-      font-size: 0.9rem;
-      line-height: 1.5;
-    }
-    .code-block .comment { color: #6a9955; }
-    .code-block .keyword { color: #569cd6; }
-    .code-block .string { color: #ce9178; }
-    .code-block .function { color: #dcdcaa; }
-    .comparison-box {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 1rem;
-      margin: 1.5rem 0;
-    }
-    .comparison-box > div {
-      padding: 1rem;
-      border-radius: 8px;
-    }
-    .box-openclaw {
-      background: #e3f2fd;
-      border: 2px solid #1a5fb4;
-    }
-    .box-deepagents {
-      background: #e8f5e9;
-      border: 2px solid #76b900;
-    }
-    @media (max-width: 800px) {
-      .comparison-box {
-        grid-template-columns: 1fr;
-      }
-    }
-  </style>
 </head>
 <body>
   <article>
@@ -1134,27 +1095,18 @@ inherit_memory = <span class="keyword">false</span></pre>
 
   </article>
 
-  <footer class="lesson-footer">
-    <div class="lesson-nav">
-      <a href="0004-additional-questions.html">← Previous: Advanced Questions</a>
-      <a href="0006-sandbox-technical-implementation.html">Next: Sandbox Technical Implementation →</a>
-    </div>
+  <div class="related-references">
+    <h4>Related Reference</h4>
+    <ul>
+      <li><a href="../reference/0001-glossary.html">Glossary of Terms</a></li>
+      <li><a href="../reference/0003-deepagents-code-reference.html">DeepAgents Code Reference</a></li>
+    </ul>
+  </div>
 
-    <div class="help-prompt">
-      <strong>Questions?</strong> Ask me about:
-      <ul>
-        <li>Setting up DeepAgents with NemoClaw</li>
-        <li>Writing custom AGENTS.md files</li>
-        <li>Configuring approval middleware</li>
-        <li>Building multi-agent systems</li>
-      </ul>
-    </div>
-
-    <p>
-      <a href="../reference/0001-glossary.html">View Glossary</a> |
-      <a href="../RESOURCES.md">View Resources</a> |
-      Last updated: 2026-07-22
-    </p>
-  </footer>
+  <footer id="lesson-footer"></footer>
+  <script src="../assets/footer.js"></script>
+  <script>
+    renderLessonFooter(getLesson('0004'), getLesson('0006'));
+  </script>
 </body>
 </html>
